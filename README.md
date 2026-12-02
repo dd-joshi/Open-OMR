@@ -1,0 +1,65 @@
+# OMR Scanner
+
+Open `OMR_Scanner_V1_1.html` with its `styles.css` and `js` folder alongside it. No build, external scripts or account is needed. For local camera use, run `python -m http.server 8000` in this folder and visit `http://localhost:8000/OMR_Scanner_V1_1.html`. A hosted site needs HTTPS for camera access.
+
+## Teacher workflow
+
+1. Open **Blank sheet**, choose 1–40 questions, and press **Download sheet**. PNG is recommended for sharp printing; JPG is also available. Print the whole panel or insert it below your questions. Keep all five squares and the small sheet code intact.
+2. Fill the teacher's copy with one correct A–D answer for every question. In **Answer key**, start the camera or choose a photo. The question count and answers populate automatically.
+3. Review the key. Blank, faint and multiple answers must be corrected before saving. Press **Save answer key**. Total questions and total marks appear at the top. The key is saved on this browser; storage restrictions fall back to this session.
+4. Open **Scan papers**, then start the camera or upload a student photo. Matching sheets are graded at 1 mark per correct answer, with no negative marking. Marks are spoken when the browser supports speech and **Read marks aloud** is enabled.
+5. For hands-free use, enable **Auto scan next paper** and choose **After the paper moves** in **Scan settings** before starting the camera. The first sheet is read after a steady hold. After each spoken result, visible movement around the answer panel starts the next attempt. The panel and its detected answers must then remain steady for the selected time (2 seconds by default) before another result is spoken. An empty-desk gap is not required. Identical answers, identical marks and repeated zero scores are announced again after a new movement event.
+6. Use **Pause scanning** when writing near the answer grid or handling a graded paper. Resume before changing the next sheet. **Next paper** remains available to force a new attempt if the swap was not visible to the camera. With Auto scan next paper off, each camera result waits for Next student. Choosing another photo starts a new scan directly.
+
+Blank and multiple answers earn zero. Faint or erased marks show a review range and a spoken review warning. Check them manually before assigning a final score. Student names and results are not saved.
+
+## Continuous scanning and its limits
+
+Movement mode watches the answer panel, normalizes small exposure changes, rejects single-frame jumps and waits for stable pixels, marker positions and answer classifications. An unmoving sheet stays locked. The current spoken result finishes before the next hold/read starts. Speech callbacks have a timeout so an unavailable voice cannot leave the loop permanently stuck.
+
+Motion is a trigger, not a student identity. Moving a graded sheet or passing a hand over the grid can start another scan of that same sheet once the view settles. A visible change of paper with exactly the same answers still starts a new attempt; a swap that looks identical and happens entirely between camera frames cannot be detected. Write away from the grid, pause auto while handling the same sheet, or use manual Next student when you need deliberate control. The announced **Scan number** counts reading attempts rather than unique students.
+
+The alternative **After the desk is clear** mode is more conservative about repeated announcements. Use a dark, contrasting desk or mat, start the camera, and press **Set empty view** once with all papers removed. After a result, remove the entire sheet and wait for **Desk clear** (at least 1.1 seconds over multiple observed frames) before adding the next. A hand, an obscured sheet, a light background, a brief gap or a changed desk image does not count as verified removal. Recalibrate if the camera orientation changes. This mode can stay locked when lighting or the background changes; use Next student or set the empty desk again.
+
+Both modes validate the five markers, question-count code, bubble layout and marks before grading. Invalid/mismatched sheets produce no marks announcement. Uncertain answers produce a review result. Background tabs do not process frames; returning to the tab discards partial motion and stability evidence rather than counting unseen time. The app requests [Screen Wake Lock](https://developer.chrome.com/docs/capabilities/web-apis/wake-lock) while the camera runs and releases it on stop; keep the screen on manually if the browser refuses it.
+
+Test the actual printed sheet, lighting, phone and stand before a class. These controls do not guarantee that every physical paper change can be distinguished from handling the same paper.
+
+## Interface
+
+The header shows the saved key’s question count and total marks. There is one navigation bar:
+
+- **Answer key**: scan or upload a teacher sheet, or choose **Enter answers** to create a key manually. Review and save the answers.
+- **Scan papers**: read student marks, with **Read marks aloud** and **Auto scan next paper** controls. Method, timing and optional empty-view setup are inside **Scan settings**. Results and answer details appear after a paper is read.
+- **Blank sheet**: set the question count, preview the sheet and download PNG/JPG.
+
+The speaker and automatic-scan controls are available only on Scan papers. Scanning help stays collapsed below the active page.
+
+## Sheet format
+
+The new v2 format uses four corner squares and a fifth square off centre on one edge. The fifth square identifies orientation; the detector handles arbitrary in-plane rotation and moderate perspective distortion. Keep the camera roughly parallel to a flat sheet and all bubbles visible.
+
+The small binary strip includes the question count and its inverse, with fixed format bits. This avoids guessing the count from filled answers and rejects damaged codes. It must remain unchanged. The original four-marker, ten-question layout is a different format and is not supported by the new detector. Download the new sheet for the key and students.
+
+PNG/JPG exports are 2400 × 1720 pixels. Use dark, fully filled bubbles and even lighting. Resolution, blur, shadows and severe tilt can require another scan. Synthetic and browser fixtures are regression checks; a real printed-sheet camera trial is still needed on the intended phones and printers.
+
+## Modules
+
+| File | Responsibility |
+| --- | --- |
+| `js/layout.js` | Question limit, shared sheet coordinates and count code |
+| `js/omr.js` | Five-marker detection, rotation/perspective mapping, mark classification and grading; also usable from Node |
+| `js/sheet.js` | Blank PNG/JPG rendering and download using the shared layout |
+| `js/scan-cycle.js` | Motion triggering, pixel comparison, panel masking and optional verified-empty-desk state machine |
+| `js/app.js` | Key review, local persistence, scan modes, camera lifecycle, photo loading and speech |
+| `styles.css` | Responsive page styles |
+
+The grid has four groups of up to ten rows. The engine, controller and editor use the detected question count rather than a fixed ten-question key. Supporting more than 40 requires revising the shared layout, count-code capacity and sheet version together.
+
+## Verification
+
+Run `node tests/omr.test.cjs` for geometry/count/scoring regression tests without dependencies.
+
+Run `node tests/scan-cycle.test.cjs` and `node tests/motion-cycle.test.cjs` for clear-desk and motion state checks. `tests/continuous.test.cjs` uses a browser MediaStream from generated paper images to exercise both continuous modes, equal scores, direct swaps, pause/resume, uncertain marks and screen wake lock cleanup. It uses the same browser environment variables as the test below.
+
+`tests/browser.test.cjs` additionally exercises downloads, scanned keys, saved totals, student grades, speech requests, rotations, live video capture, errors and mobile layout. It needs `playwright-core`, a Chromium installation and the local server. Set `OMR_CHROMIUM` to a browser executable and, if the package is installed outside this folder, `OMR_PLAYWRIGHT` to its module directory. Then run `node tests/browser.test.cjs`. Browser screenshots and sample downloads go into the operating system's temporary folder.
