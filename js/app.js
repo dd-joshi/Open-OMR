@@ -109,7 +109,7 @@
     outline(result, w = 1, h = 1) {
       const canvas = $('overlay'); canvas.width = w; canvas.height = h; canvas.hidden = !result?.ok;
       if (!result?.ok) return;
-      const ctx = canvas.getContext('2d'); ctx.strokeStyle = '#2563EB'; ctx.lineWidth = Math.max(2, w / 350);
+      const ctx = canvas.getContext('2d'); ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#A64B16'; ctx.lineWidth = Math.max(2, w / 350);
       ctx.beginPath(); result.points.forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.closePath(); ctx.stroke();
       ctx.beginPath(); ctx.arc(...result.fifth, w / 85, 0, Math.PI * 2); ctx.stroke();
     },
@@ -433,8 +433,10 @@
     $('download').disabled = !valid;
     if (!valid) { $('downloadmsg').textContent = 'Enter a whole number from 1 to 40.'; return; }
     const count = Number(value), canvas = SheetExport.render(count, .6);
+    $('sheetpreview').dataset.format = $('format').value;
+    $('sheetpreview').setAttribute('aria-label', $('format').value === 'pdf' ? 'A4 portrait blank answer sheet preview' : 'Blank answer sheet preview');
     $('sheetpreview').replaceChildren(canvas); $('previewcaption').textContent = `${count} questions · ${count} marks`;
-    $('downloadmsg').textContent = $('format').value === 'pdf' ? 'A4 landscape PDF, 297 × 210 mm. Print at actual size without cropping.' : 'Print the full sheet without cropping. Use A4 PDF for a print-ready page.';
+    $('downloadmsg').textContent = $('format').value === 'pdf' ? 'A4 portrait PDF, 210 × 297 mm. Print at actual size without cropping.' : 'Print the full sheet without cropping. Use A4 PDF for a print-ready page.';
   }
 
   $('start').addEventListener('click', () => Camera.start());

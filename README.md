@@ -4,7 +4,7 @@ Open `OMR_Scanner_V1_1.html` with its `styles.css` and `js` folder alongside it.
 
 ## Teacher workflow
 
-1. Open **Blank sheet**, choose 1–40 questions, and press **Download sheet**. A4 landscape PDF is the default print format; PNG and JPG are also available. Print the whole panel or insert it below your questions. Keep all five squares and the small sheet code intact.
+1. Open **Blank sheet**, choose 1–40 questions, and press **Download sheet**. A4 portrait PDF is the default print format; PNG and JPG are also available. Print the whole panel or insert it below your questions. Keep all five squares and the small sheet code intact.
 2. Fill the teacher's copy with one correct A–D answer for every question. In **Answer key**, start the camera or choose a photo. The question count and answers populate automatically.
 3. Review the key. Blank, faint and multiple answers must be corrected before saving. Press **Save answer key**. The Answer key tab shows the saved totals; Scan papers shows which saved key is being used. The key is saved on this browser; storage restrictions fall back to this session.
 4. Open **Scan papers**, then start the camera or upload a student photo. Matching sheets are graded at 1 mark per correct answer, with no negative marking. Marks are spoken when the browser supports speech and **Read marks aloud** is enabled.
@@ -31,9 +31,11 @@ Saved-key totals appear only on Answer key. Scan papers has an explicit “Using
 
 - **Answer key**: scan or upload a teacher sheet, or choose **Enter answers** to create a key manually. Review and save the answers.
 - **Scan papers**: read student marks, with **Read marks aloud** and **Auto scan next paper** controls. Method, timing and optional empty-view setup are inside **Scan settings**. Results and answer details appear after a paper is read.
-- **Blank sheet**: set the question count, preview the sheet and download an A4 landscape PDF or PNG/JPG.
+- **Blank sheet**: set the question count, preview the sheet and download an A4 portrait PDF or PNG/JPG.
 
 The speaker and automatic-scan controls are available only on Scan papers. Scanning help stays collapsed below the active page.
+
+The interface uses cream (`#F6F2EA`), warm white (`#FFFDF9`), navy (`#172033`) and burnt orange (`#A64B16`). Shared CSS colour tokens cover actions, focus, navigation, status and the camera outline.
 
 ## Landscape scanning and reading feedback
 
@@ -49,7 +51,7 @@ The new v2 format uses four corner squares and a fifth square off centre on one 
 
 The small binary strip includes the question count and its inverse, with fixed format bits. This avoids guessing the count from filled answers and rejects damaged codes. It must remain unchanged. The original four-marker, ten-question layout is a different format and is not supported by the new detector. Download the new sheet for the key and students.
 
-A4 PDFs are vector pages at 297 × 210 mm, with 10 mm margins and the same scanner geometry. Print at actual size without cropping. PNG/JPG exports are 2400 × 1720 pixels. Use dark, fully filled bubbles and even lighting. Resolution, blur, shadows and severe tilt can require another scan. Synthetic and browser fixtures are regression checks; a real printed-sheet camera trial is still needed on the intended phones and printers.
+A4 PDFs are portrait vector pages at 210 × 297 mm, with at least 10 mm margins. The landscape answer panel is centred on the page and keeps the same scanner geometry. The PDF preview shows the full portrait page. Print at actual size without cropping. PNG/JPG exports are 2400 × 1720 pixels. Use dark, fully filled bubbles and even lighting. Resolution, blur, shadows and severe tilt can require another scan. Synthetic and browser fixtures are regression checks; a real printed-sheet camera trial is still needed on the intended phones and printers.
 
 ## Modules
 
@@ -58,7 +60,7 @@ A4 PDFs are vector pages at 297 × 210 mm, with 10 mm margins and the same scann
 | `js/layout.js` | Question limit, shared sheet coordinates and count code |
 | `js/omr.js` | Five-marker detection, rotation/perspective mapping, mark classification and grading; also usable from Node |
 | `js/sheet.js` | Blank-sheet preview and PDF/PNG/JPG download |
-| `js/pdf-export.js` | Offline vector A4 landscape PDF serialization |
+| `js/pdf-export.js` | Offline vector A4 portrait PDF serialization |
 | `js/frame-processor.js`, `js/scan-worker.js` | Background image processing with a local-file fallback |
 | `js/scan-cycle.js` | Motion triggering, pixel comparison, panel masking and optional verified-empty-desk state machine |
 | `js/app.js` | Key review, local persistence, scan modes, camera lifecycle, photo loading and speech |

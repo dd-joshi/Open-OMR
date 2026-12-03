@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#F7F8FA">
+  <meta name="theme-color" content="#F6F2EA">
   <title>OMR Scanner</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="styles.css">
@@ -114,10 +114,10 @@
       <p id="sheetcontext">Create a blank sheet for your quiz. Changing these options does not change your saved answer key.</p>
       <div class="download-controls">
         <label for="sheetcount"><span>Questions <span class="subtle">(1–40)</span></span><input id="sheetcount" type="number" min="1" max="40" step="1" value="10" inputmode="numeric"></label>
-        <label for="format">Download format<select id="format"><option value="pdf" selected>A4 PDF · landscape</option><option value="png">PNG image</option><option value="jpg">JPG image</option></select></label>
+        <label for="format">Download format<select id="format"><option value="pdf" selected>A4 PDF · portrait</option><option value="png">PNG image</option><option value="jpg">JPG image</option></select></label>
       </div>
       <button class="primary" id="download" type="button">Download sheet</button>
-      <p class="muted" id="downloadmsg" role="status">A4 landscape PDF, 297 × 210 mm. Print at actual size without cropping.</p>
+      <p class="muted" id="downloadmsg" role="status">A4 portrait PDF, 210 × 297 mm. Print at actual size without cropping.</p>
     </div>
     <div class="sheet-preview"><div id="sheetpreview" role="img" aria-label="Blank answer sheet preview"></div><span class="muted" id="previewcaption">10 questions · 10 marks</span></div>
   </section>

@@ -26,13 +26,16 @@ async function main(){
   assert.equal(await page.locator('#keyheader').isHidden(),true);
   assert.match(await page.locator('#sheetcontext').textContent(),/does not change your saved answer key/);
   assert.equal(await page.locator('#format').inputValue(),'pdf');
+  assert.match(await page.locator('#downloadmsg').textContent(),/A4 portrait PDF, 210 × 297 mm/);
+  const preview=await page.locator('#sheetpreview').boundingBox();
+  assert.ok(Math.abs(preview.height/preview.width - 297/210)<.01,'PDF preview must show a portrait page');
   assert.equal(await page.locator('#sheetcount').inputValue(),'10','Generator must not inherit saved-key count');
   await page.locator('#sheetcount').fill('12');
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('omr.v2.key')).count),40);
   const ready=page.waitForEvent('download');await page.locator('#download').click();const download=await ready;
   const target=path.join(os.tmpdir(),'omr-browser-results','ui-a4-12.pdf');await download.saveAs(target);
   const pdf=(await fs.readFile(target)).toString('latin1');
-  assert.ok(pdf.startsWith('%PDF-1.4'));assert.match(pdf,/\/MediaBox \[0 0 841\.88976 595\.27559\]/);
+  assert.ok(pdf.startsWith('%PDF-1.4'));assert.match(pdf,/\/MediaBox \[0 0 595\.27559 841\.88976\]/);
   assert.match(pdf,/12 QUESTIONS/);
   await page.screenshot({path:path.join(os.tmpdir(),'omr-browser-results','blank-scope-after.png'),fullPage:true});
   await page.locator('#mode-student').click();
