@@ -39,11 +39,15 @@
     return canvas;
   }
   async function download(count, format) {
-    const canvas = render(count), type = format === 'jpg' ? 'image/jpeg' : 'image/png';
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, type, .98));
+    let blob;
+    if (format === 'pdf') blob = new Blob([root.SheetPDF.create(count)], { type: 'application/pdf' });
+    else {
+      const canvas = render(count), type = format === 'jpg' ? 'image/jpeg' : 'image/png';
+      blob = await new Promise(resolve => canvas.toBlob(resolve, type, .98));
+    }
     if (!blob) throw new Error('Image export failed. Try PNG.');
     const url = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = url; a.download = `OMR-${count}-questions-5-markers.${format === 'jpg' ? 'jpg' : 'png'}`;
+    a.href = url; a.download = `OMR-${count}-questions-5-markers.${format === 'pdf' ? 'pdf' : format === 'jpg' ? 'jpg' : 'png'}`;
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
   root.SheetExport = { render, download };

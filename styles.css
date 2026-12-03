@@ -79,13 +79,14 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .mode-tabs button:disabled { color: #9BA4B1; background: transparent; cursor: default; }
 .mode-help { font-size: 13px; color: var(--muted); margin: 14px 0 18px; max-width: 75ch; }
 
-.workspace { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .9fr); align-items: start; gap: 18px; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(260px, .85fr); align-items: start; gap: 18px; }
+body.scan-workspace-active main { max-width: 1240px; }
 .panel { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .panel-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .tag { font-size: 11px; line-height: 1.5; font-weight: 500; color: var(--muted); background: #F2F4F7; padding: 3px 6px; border-radius: 4px; }
 
 /* The preview and overlay share the same contain sizing. */
-.view { position: relative; width: 100%; aspect-ratio: 4/3; max-height: 340px; display: grid; place-items: center; overflow: hidden; border-radius: 8px; background: #F0F2F5; border: 1px solid #E8EBF0; }
+.view { position: relative; width: 100%; aspect-ratio: 16/9; max-height: 460px; display: grid; place-items: center; overflow: hidden; border-radius: 8px; background: #F0F2F5; border: 1px solid #E8EBF0; }
 .view video, .view img, .view canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .view canvas { pointer-events: none; }
 .hint { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 22px; text-align: center; color: var(--muted); }
@@ -93,6 +94,9 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .hint span { font-size: 13px; }
 .hint small { font-size: 12px; color: #7B8492; margin-top: 5px; }
 .camera-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#scanfullscreen { margin-left: auto; }
+#landscape-hint { display: none; grid-column: 1/-1; margin: 0; padding: 11px 13px; border: 1px solid #D8E3F7; border-radius: 8px; background: #F1F6FF; color: #355179; font-size: 13px; line-height: 1.5; }
+#scankeycontext { margin-top: 12px; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .file-button { display: inline-flex; align-items: center; justify-content: center; position: relative; font-size: 14px; font-weight: 500; line-height: 1.4; cursor: pointer; }
 .status { min-height: 21px; font-size: 13px; line-height: 1.55; color: var(--muted); margin-top: 12px; }
 .status[data-state=good] { color: #16734A; }
@@ -110,6 +114,9 @@ summary::marker { color: #84909F; font-size: 10px; }
 #continuoushelp { grid-column: 1/-1; margin-bottom: 10px; }
 .scan-settings > .muted { margin: 3px 0 10px; }
 #voicenote { margin-top: 10px; }
+.scan-diagnostics { margin-top: 4px; }
+.scan-diagnostics summary { min-height: 44px; align-content: center; padding: 6px 0; font-size: 13px; color: var(--muted); cursor: pointer; }
+.scan-diagnostics p { margin: 2px 0 10px; }
 
 /* Answer-key entry stays quiet until an answer needs attention. */
 .empty-state { min-height: 220px; padding: 28px 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
@@ -149,6 +156,7 @@ summary::marker { color: #84909F; font-size: 10px; }
 
 .download-panel { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 32px; align-items: start; padding: 24px; }
 .download-copy > p:not(.muted) { color: var(--muted); font-size: 14px; margin: 10px 0 20px; max-width: 39ch; }
+#sheetcontext { font-size: 13px; color: var(--muted); margin: 10px 0 18px; }
 .download-controls { display: grid; grid-template-columns: minmax(0, 100px) minmax(0, 150px); gap: 12px; margin-bottom: 16px; }
 .download-controls label { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; }
 .download-controls label > span { white-space: nowrap; }
@@ -183,9 +191,10 @@ footer { padding: 16px 0 4px; font-size: 11px; color: #7B8492; }
   .workspace { grid-template-columns: 1fr; gap: 14px; }
   .panel { padding: 18px; }
   .panel-heading { margin-bottom: 14px; }
-  .view { max-height: 250px; }
+  .view { max-height: 360px; }
   .hint { padding: 18px; gap: 6px; }
   .camera-controls > button, .camera-controls > .file-button { flex: 1 1 auto; }
+  #scanfullscreen { margin-left: 0; }
   .scan-options { gap: 0 12px; }
   .empty-state { min-height: 170px; padding: 22px 14px; }
   .score { font-size: clamp(42px, 12vw, 62px); margin-top: 14px; }
@@ -212,9 +221,100 @@ footer { padding: 16px 0 4px; font-size: 11px; color: #7B8492; }
   .result-secondary { gap: 4px; }
 }
 
-@media (max-width: 860px) and (max-height: 480px) and (orientation: landscape) {
-  .view { max-height: 190px; }
-  .hint small { display: none; }
+@media (max-width: 900px) and (orientation: portrait) {
+  body.scan-workspace-active #landscape-hint { display: block; }
+}
+
+/* Keep the paper and marks side by side when a phone is turned sideways. */
+@media (min-width: 640px) and (max-width: 1100px) and (orientation: landscape) {
+  body.scan-workspace-active main { padding-top: max(12px, env(safe-area-inset-top)); }
+  .scan-workspace-active .page-header { flex-direction: row; align-items: center; gap: 16px; margin-bottom: 8px; }
+  .scan-workspace-active h1 { font-size: 20px; }
+  .scan-workspace-active .key-stats { justify-content: flex-end; }
+  .scan-workspace-active .mode-tabs button { min-height: 44px; padding-top: 9px; padding-bottom: 9px; }
+  .scan-workspace-active .mode-help { margin: 8px 0 12px; }
+  .scan-workspace-active .workspace { grid-template-columns: minmax(0, 1fr) minmax(208px, .38fr); gap: 12px; }
+  .scan-workspace-active .panel { padding: 12px; }
+  .scan-workspace-active .panel-heading { margin-bottom: 10px; }
+  .scan-workspace-active .panel-heading h2 { font-size: 14px; }
+  .scan-workspace-active .view { max-height: min(58svh, 360px); }
+  .scan-workspace-active .camera-controls { gap: 6px; margin-top: 10px; }
+  .scan-workspace-active .camera-controls > button, .scan-workspace-active .camera-controls > .file-button { padding-left: 10px; padding-right: 10px; font-size: 13px; }
+  .scan-workspace-active .score { font-size: clamp(34px, 5.2vw, 54px); margin: 10px 0 6px; }
+  .scan-workspace-active .summary { font-size: 12px; line-height: 1.45; margin-bottom: 12px; }
+  .scan-workspace-active .result-panel, .scan-workspace-active .key-panel { position: sticky; top: 58px; max-height: calc(100dvh - 72px); overflow-y: auto; }
+  .scan-workspace-active .empty-state { min-height: 140px; padding: 14px 6px; }
+  .scan-workspace-active .result-secondary { display: grid; grid-template-columns: 1fr; }
+  .scan-workspace-active .result-secondary > button { width: 100%; }
+  .scan-workspace-active .keygrid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 6px; }
+  .scan-workspace-active .answer-details { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* Native fullscreen is a focused stand workstation, not a rotated page. */
+#scanworkspace.scan-fullscreen {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 27vw);
+  gap: 12px;
+  align-items: start;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: var(--background);
+  overflow: auto;
+}
+#scanworkspace.scan-fullscreen::backdrop { background: var(--background); }
+.scan-fullscreen #scanner { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 12px; }
+.scan-fullscreen #scanner > .panel-heading { display: none; }
+.scan-fullscreen .view { flex: 1 1 auto; min-height: 120px; max-height: none; aspect-ratio: 16/9; }
+.scan-fullscreen .camera-controls { flex-shrink: 0; gap: 6px; margin-top: 10px; }
+.scan-fullscreen .camera-controls > button, .scan-fullscreen .camera-controls > .file-button { flex: 1 1 auto; padding-left: 10px; padding-right: 10px; font-size: 13px; }
+.scan-fullscreen .status { flex-shrink: 0; margin-top: 8px; font-size: 12px; line-height: 1.4; }
+.scan-fullscreen #studentcontrols { position: absolute; bottom: max(12px, env(safe-area-inset-bottom)); right: max(12px, env(safe-area-inset-right)); width: calc(27vw - 2px); min-width: 220px; max-height: 150px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 10px; }
+.scan-fullscreen #scankeycontext { margin-top: 0; font-size: 12px; }
+.scan-fullscreen .scan-options { display: grid; grid-template-columns: 1fr; gap: 0; margin-top: 4px; padding-top: 2px; border-top: 0; }
+.scan-fullscreen .scan-settings { margin-top: 2px; }
+.scan-fullscreen .key-panel, .scan-fullscreen .result-panel { position: static; top: auto; padding: 12px; overflow-y: auto; }
+.scan-fullscreen .key-panel { height: 100%; max-height: 100%; }
+.scan-fullscreen .result-panel { max-height: calc(100dvh - 186px); }
+.scan-fullscreen .panel-heading { margin-bottom: 8px; }
+.scan-fullscreen .panel-heading h2 { font-size: 14px; }
+.scan-fullscreen .score { font-size: clamp(28px, 4vw, 48px); margin: 8px 0 6px; }
+.scan-fullscreen .summary { font-size: 12px; line-height: 1.4; margin-bottom: 10px; }
+.scan-fullscreen .result-secondary { display: grid; grid-template-columns: 1fr; }
+.scan-fullscreen .result-secondary > button { width: 100%; }
+.scan-fullscreen .empty-state { min-height: 140px; padding: 16px 6px; }
+.scan-fullscreen #continuousoptions { grid-template-columns: 1fr; }
+.scan-fullscreen .scan-diagnostics { display: none; }
+.scan-fullscreen #resultcontent { display: flex; flex-direction: column; }
+.scan-fullscreen #resultcontent > .panel-heading { order: 0; }
+.scan-fullscreen #result-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.scan-fullscreen .score { order: 1; }
+.scan-fullscreen .summary { order: 2; }
+.scan-fullscreen .result-actions { order: 3; }
+.scan-fullscreen .review-note { order: 4; margin-top: 12px; margin-bottom: 0; }
+.scan-fullscreen .result-hint { order: 5; }
+.scan-fullscreen .answer-breakdown { order: 6; }
+.scan-fullscreen .answer-details { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+@media (max-width: 1100px) {
+  .scan-fullscreen .keygrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (min-width: 861px) and (max-width: 1050px) and (orientation: portrait) {
+  .keygrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (max-width: 900px) and (orientation: portrait) {
+  #scanworkspace.scan-fullscreen { display: block; height: 100dvh; overflow-y: auto; }
+  .scan-fullscreen #landscape-hint { margin-bottom: 12px; }
+  .scan-fullscreen #scanner { display: block; height: auto; }
+  .scan-fullscreen .view { min-height: 0; max-height: none; aspect-ratio: 16/9; }
+  .scan-fullscreen #studentcontrols { position: static; width: auto; min-width: 0; max-height: none; padding: 0; margin-top: 12px; border: 0; }
+  .scan-fullscreen .scan-options { display: flex; flex-wrap: wrap; gap: 0 14px; border-top: 1px solid var(--line); padding-top: 6px; }
+  .scan-fullscreen .key-panel, .scan-fullscreen .result-panel { position: static; height: auto; max-height: none; margin-top: 12px; }
+  .scan-fullscreen .result-secondary { display: flex; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

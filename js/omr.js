@@ -103,8 +103,8 @@
     let sum = 0, white = 255;
     for (let i = 0; i < 256; i++) { sum += hist[i]; if (sum >= Math.ceil(g.length / 4) * .85) { white = i; break; } }
     const candidates = components(g, w, h, Math.max(45, Math.min(160, white * .6)));
-    let sheetFound = false;
-    const fail = message => ({ ok: false, message, markerCandidates: candidates, sheetFound });
+    let sheetFound = false, geometryFound = false, largestBubble = 0;
+    const fail = (message, stage = 'alignment') => ({ ok: false, message, markerCandidates: candidates, sheetFound, diagnostics: { stage, candidates: candidates.length, bubblePixels: largestBubble } });
     if (markersOnly) return fail('');
     if (candidates.length < 5) return fail('Show all five black squares.');
     const sameSize = (a, b) => a.area / b.area > .48 && a.area / b.area < 2.05;
@@ -133,13 +133,16 @@
         const markers = [a, b, e, d, fifth];
         const ratios = [...B.corners, B.orientation].map((p, i) => markers[i].area / projectedArea(H, p));
         if (ratios.some(r => !Number.isFinite(r) || r < .55 || r > 1.55)) continue;
+        geometryFound = true;
         const count = readCount(g, w, h, H);
         if (!count) continue;
         sheetFound = true;
         const layout = Layout.create(count);
         // Both axes need enough pixels to distinguish bubble fill reliably.
         const p = layout.bubbles[0][0];
-        if (Math.min(distance(H(...p), H(p[0] + 24, p[1])), distance(H(...p), H(p[0], p[1] + 24))) < 11) continue;
+        const bubblePixels = Math.min(distance(H(...p), H(p[0] + 24, p[1])), distance(H(...p), H(p[0], p[1] + 24)));
+        largestBubble = Math.max(largestBubble, bubblePixels);
+        if (bubblePixels < 11) continue;
         const checks = layout.bubbles.flat().map(p => ring(g, w, h, H, p));
         const ringMean = checks.reduce((s, r) => s + r.contrast, 0) / checks.length;
         if (ringMean < 40 || checks.filter(r => r.hits >= 13 && r.contrast > 30).length < Math.ceil(checks.length * .9)) continue;
@@ -148,10 +151,15 @@
       }
     }
     found.sort((a, b) => b.rank - a.rank);
-    if (!found.length) return fail('Keep the full answer sheet in view. Move closer or improve the light.');
+    if (!found.length) {
+      if (sheetFound && largestBubble < 11) return fail('Sheet found. Move closer so the bubbles are larger and easier to read.', 'too-small');
+      if (sheetFound) return fail('Sheet found. Hold it flat and improve the light or camera focus.', 'bubble-quality');
+      if (geometryFound) return fail('Keep the small sheet code clear. Use a sheet downloaded from this app.', 'sheet-code');
+      return fail('Keep the full answer sheet in view. Move closer or improve the light.');
+    }
     const best = found[0], values = best.layout.bubbles.map(row => row.map(p => measure(g, w, h, best.H, p)));
-    if (values.flat().some(r => r.bg < 110)) return fail('Too much shadow. Use even lighting.');
-    return { ok: true, count: best.layout.count, points: best.points, fifth: best.fifth, markerAreas: best.markerAreas, markerCandidates: candidates, sheetFound: true, values, ringMean: best.ringMean };
+    if (values.flat().some(r => r.bg < 110)) return fail('Too much shadow. Use even lighting.', 'shadow');
+    return { ok: true, count: best.layout.count, points: best.points, fifth: best.fifth, markerAreas: best.markerAreas, markerCandidates: candidates, sheetFound: true, values, ringMean: best.ringMean, diagnostics: { stage: 'verified', bubblePixels: largestBubble } };
   }
   function classify(values, options = Layout.OPTIONS) {
     return values.map(row => {

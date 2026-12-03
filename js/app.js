@@ -65,7 +65,7 @@
       if (Controller.continuous) $('resulthint').textContent = text;
     },
     reveal(id) {
-      if (!window.matchMedia('(max-width: 860px)').matches) return;
+      if (document.fullscreenElement || window.matchMedia('(orientation: landscape)').matches || !window.matchMedia('(max-width: 860px)').matches) return;
       requestAnimationFrame(() => $(id).scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }));
     },
     saved(persisted = true) {
@@ -74,6 +74,7 @@
       $('totalquestions').textContent = savedKey?.count ?? '—';
       $('totalmarks').textContent = savedKey?.count ?? '—';
       $('mode-student').disabled = !savedKey;
+      $('scankeycontext').textContent = savedKey ? `Using saved answer key: ${savedKey.count} questions · ${savedKey.count} marks` : '';
     },
     clear() {
       lastGrade = null;
@@ -143,16 +144,16 @@
     capture(result, rows) {
       this.show(rows.map(r => r.type === 'marked' ? r.answer : ''), rows.map(r => r.type));
       $('draftstate').textContent = 'Scanned';
-      $('sheetcount').value = result.count; updatePreview();
+      // Blank-sheet generation is a separate draft, not a reflection of the key.
     },
   };
 
   const Controller = (() => {
     let mode = savedKey ? 'student' : 'key', locked = false, stable = 0, signature = '';
-    let stableSince = 0, lastStableAt = 0, referencePoints = null;
+    let stableSince = 0, lastStableAt = 0, referencePoints = null, observations = [];
     let live = false, auto = false, autoPaused = false, paperNumber = 0, trigger = 'motion', settleMs = 2000;
     let cycle = new ScanCycle.MotionCycle();
-    function resetStability() { stable = 0; signature = ''; stableSince = 0; lastStableAt = 0; referencePoints = null; }
+    function resetStability() { stable = 0; signature = ''; stableSince = 0; lastStableAt = 0; referencePoints = null; observations = []; }
     function reset(clear = false) {
       locked = false; resetStability();
       $('next').disabled = true; $('rescankey').disabled = true; $('rescankey').hidden = true;
@@ -198,6 +199,8 @@
     function setMode(nextMode) {
       mode = nextMode; reset(true);
       const keyMode = mode === 'key', studentMode = mode === 'student', sheetMode = mode === 'sheet';
+      document.body.classList.toggle('scan-workspace-active', !sheetMode);
+      $('keyheader').hidden = !keyMode;
       $('mode-key').setAttribute('aria-pressed', String(keyMode));
       $('mode-student').setAttribute('aria-pressed', String(studentMode));
       $('mode-sheet').setAttribute('aria-pressed', String(sheetMode));
@@ -209,7 +212,8 @@
       $('modehelp').textContent = keyMode ? 'Scan the teacher’s filled answer sheet, then check and save the answers.' : sheetMode ? 'Download an answer sheet for your quiz.' : 'Place a paper in view. The saved answer key is used to check it.';
       if (!sheetMode) View.status(keyMode ? 'Ready to scan your answer key.' : 'Ready for the first paper.');
     }
-    function accept(result, w, h, still = false, scene = null, now = performance.now()) {
+    function accept(result, w, h, still = false, scene = null, now = performance.now(), gapBudget = 800) {
+      cycle.maxGapMs = gapBudget;
       if (auto && !still) {
         if (autoPaused) return;
         const event = cycle.observe(scene, result, now);
@@ -252,13 +256,19 @@
       if (auto && trigger === 'empty' && !still && !ScanCycle.paperContrast(scene, cycle.baseline)) {
         resetStability(); View.status('Use a darker desk or mat, or choose manual scanning.', 'bad'); return;
       }
-      const rows = OMR.classify(result.values), sig = result.count + '|' + rows.map(r => r.type + ':' + r.answer).join('|');
+      let rows = OMR.classify(result.values);
+      const sig = String(result.count);
       const stillGeometry = referencePoints && result.points.every((p, i) => Math.hypot(p[0] - referencePoints[i][0], p[1] - referencePoints[i][1]) <= Math.hypot(w, h) * .008);
-      if (sig === signature && stillGeometry && now - lastStableAt < 800) stable++;
-      else { stable = 1; stableSince = now; referencePoints = result.points; }
+      if (sig === signature && stillGeometry && now - lastStableAt <= gapBudget) stable++;
+      else { stable = 1; stableSince = now; referencePoints = result.points; observations = []; }
+      observations.push(rows); if (observations.length > 16) observations.shift();
       signature = sig; lastStableAt = now;
       const holdMs = auto ? settleMs : 900;
       if (!still && (stable < 4 || now - stableSince < holdMs)) { View.status(auto ? `Hold the paper still for ${holdMs / 1000} seconds.` : 'Hold the paper still…'); return; }
+      if (!still) rows = rows.map((row, q) => {
+        const variants = new Set(observations.map(frame => frame[q].type + ':' + frame[q].answer));
+        return variants.size > 1 ? { ...row, type: 'review', answer: '' } : row;
+      });
       locked = true;
       if (mode === 'key') {
         Draft.capture(result, rows); $('rescankey').disabled = false; $('rescankey').hidden = false;
@@ -310,18 +320,52 @@
     stop() { this.enabled = false; this.generation++; const lock = this.lock; this.lock = null; if (lock) lock.release().catch(() => {}); $('wakestatus').hidden = true; },
   };
 
+  const ScanDisplay = {
+    update() {
+      const scanning = Controller.mode !== 'sheet';
+      $('landscape-hint').hidden = !scanning || !matchMedia('(orientation: portrait) and (max-width: 860px)').matches;
+      const full = document.fullscreenElement === $('scanworkspace');
+      $('scanworkspace').classList.toggle('scan-fullscreen', full);
+      $('scanfullscreen').textContent = full ? 'Exit full screen' : 'Full screen';
+      $('scanfullscreen').hidden = !document.fullscreenEnabled || !scanning;
+    },
+    async toggle() {
+      if (document.fullscreenElement) { await document.exitFullscreen(); return; }
+      try {
+        await $('scanworkspace').requestFullscreen();
+        try { await screen.orientation?.lock?.('landscape'); } catch { /* Rotation remains a manual browser/device choice. */ }
+      } catch { View.status('Full screen is unavailable. Turn the phone sideways for more camera space.'); }
+      this.update();
+    },
+    leave() {
+      if (document.fullscreenElement === $('scanworkspace')) document.exitFullscreen().catch(() => {});
+    },
+  };
+  $('scanfullscreen').addEventListener('click', () => ScanDisplay.toggle());
+  window.addEventListener('resize', () => ScanDisplay.update());
+  document.addEventListener('fullscreenchange', () => {
+    Controller.pause();
+    if (!document.fullscreenElement) { try { screen.orientation?.unlock?.(); } catch {} }
+    ScanDisplay.update();
+  });
+
   const Camera = (() => {
     let stream = null, timer = null, generation = 0, photoURL = null;
     const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
-    function frame(source, w, h, still = false) {
+    async function frame(source, w, h, still = false) {
+      const id = generation, started = performance.now();
       // Process the full frame; preview and overlay both use object-fit: contain.
       const scale = Math.min(1, 1600 / Math.max(w, h));
       canvas.width = Math.max(1, Math.round(w * scale)); canvas.height = Math.max(1, Math.round(h * scale));
       ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
       const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const result = OMR.detect(image.data, image.width, image.height, { markersOnly: !still && Controller.markersOnly });
-      const scene = !still && Controller.continuous ? ScanCycle.describe(image.data, image.width, image.height, result.markerCandidates) : null;
-      Controller.accept(result, image.width, image.height, still, scene);
+      const { result, scene } = await FrameProcessor.read(image, { markersOnly: !still && Controller.markersOnly, describeScene: !still && Controller.continuous });
+      if (id !== generation || (!still && document.visibilityState !== 'visible')) return;
+      const elapsed = performance.now() - started;
+      // Reading speed affects cadence, not the required number of verified observations.
+      const gapBudget = Math.min(8000, Math.max(800, elapsed * 2 + 500));
+      $('read-diagnostics').textContent = `Image ${w} × ${h}; reading ${image.width} × ${image.height}; ${Math.round(elapsed)} ms; ${result.diagnostics?.stage || (result.ok ? 'verified' : 'searching')}.`;
+      Controller.accept(result, image.width, image.height, still, scene, performance.now(), gapBudget);
     }
     function clearPhoto() {
       $('photo').hidden = true; $('photo').removeAttribute('src');
@@ -330,6 +374,7 @@
     }
     function stop() {
       generation++; clearTimeout(timer); timer = null;
+      FrameProcessor.cancel();
       ScreenAwake.stop(); Controller.endLive();
       if (stream) stream.getTracks().forEach(t => t.stop()); stream = null;
       $('video').srcObject = null; $('video').hidden = true;
@@ -342,7 +387,7 @@
       const id = generation;
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera needs HTTPS or localhost. You can also select a photo.');
-        const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+        const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, aspectRatio: { ideal: 16 / 9 } } });
         if (id !== generation) { s.getTracks().forEach(t => t.stop()); return; }
         stream = s; const video = $('video'); video.srcObject = s; video.hidden = false; $('hint').hidden = true;
         s.getVideoTracks().forEach(track => track.addEventListener('ended', () => {
@@ -352,11 +397,11 @@
         await video.play(); if (id !== generation) return;
         View.status('Keep the full answer sheet in view.');
         Controller.startLive(); ScreenAwake.start();
-        const tick = () => {
+        const tick = async () => {
           if (id !== generation || !stream) return;
-          try { if (document.visibilityState === 'visible' && !Controller.autoPaused && (!Controller.locked || Controller.continuous) && video.readyState >= 2 && video.videoWidth) frame(video, video.videoWidth, video.videoHeight); }
-          catch (error) { console.warn('OMR frame could not be read', error); View.status('Could not read this view. Hold the paper still or try a photo.', 'bad'); }
-          timer = setTimeout(tick, 250);
+          try { if (document.visibilityState === 'visible' && !Controller.autoPaused && (!Controller.locked || Controller.continuous) && video.readyState >= 2 && video.videoWidth) await frame(video, video.videoWidth, video.videoHeight); }
+          catch (error) { if (id === generation && error.name !== 'AbortError') { console.warn('OMR frame could not be read', error); View.status('Could not read this view. Hold the paper still or try a photo.', 'bad'); } }
+          if (id === generation && stream) timer = setTimeout(tick, 250);
         };
         tick();
       } catch (error) {
@@ -375,7 +420,7 @@
         const image = new Image(); image.src = url; await image.decode();
         if (id !== generation) return;
         photoURL = url; $('photo').src = url; $('photo').hidden = false; $('hint').hidden = true;
-        frame(image, image.naturalWidth, image.naturalHeight, true);
+        await frame(image, image.naturalWidth, image.naturalHeight, true);
       } catch (error) {
         if (id === generation) { clearPhoto(); View.status('Could not read this photo. Try a clear PNG or JPG.', 'bad'); }
       } finally { if (photoURL !== url) URL.revokeObjectURL(url); }
@@ -389,7 +434,7 @@
     if (!valid) { $('downloadmsg').textContent = 'Enter a whole number from 1 to 40.'; return; }
     const count = Number(value), canvas = SheetExport.render(count, .6);
     $('sheetpreview').replaceChildren(canvas); $('previewcaption').textContent = `${count} questions · ${count} marks`;
-    $('downloadmsg').textContent = 'PNG is best for printing. Print the full sheet without cropping.';
+    $('downloadmsg').textContent = $('format').value === 'pdf' ? 'A4 landscape PDF, 297 × 210 mm. Print at actual size without cropping.' : 'Print the full sheet without cropping. Use A4 PDF for a print-ready page.';
   }
 
   $('start').addEventListener('click', () => Camera.start());
@@ -413,9 +458,9 @@
   $('cyclemode').addEventListener('change', changeStandSettings);
   $('settletime').addEventListener('change', changeStandSettings);
   $('pauseauto').addEventListener('click', () => Controller.toggleAutoPause());
-  $('mode-key').addEventListener('click', () => { Camera.stop(); Speech.stop(); Controller.setMode('key'); View.reveal('scanner'); });
-  $('mode-student').addEventListener('click', () => { if (savedKey) { Camera.stop(); Speech.stop(); Controller.setMode('student'); View.reveal('scanner'); } });
-  $('mode-sheet').addEventListener('click', () => { Camera.stop(); Speech.stop(); Controller.setMode('sheet'); View.reveal('downloadpanel'); });
+  $('mode-key').addEventListener('click', () => { ScanDisplay.leave(); Camera.stop(); Speech.stop(); Controller.setMode('key'); ScanDisplay.update(); View.reveal('scanner'); });
+  $('mode-student').addEventListener('click', () => { if (savedKey) { ScanDisplay.leave(); Camera.stop(); Speech.stop(); Controller.setMode('student'); ScanDisplay.update(); View.reveal('scanner'); } });
+  $('mode-sheet').addEventListener('click', () => { ScanDisplay.leave(); Camera.stop(); Speech.stop(); Controller.setMode('sheet'); ScanDisplay.update(); View.reveal('downloadpanel'); });
   $('manualkey').addEventListener('click', () => { Draft.show(Draft.answers()); $('keycount').focus(); });
   $('keycount').addEventListener('input', () => {
     if (!L.validCount($('keycount').value)) { Draft.validate(); return; }
@@ -428,8 +473,10 @@
     Camera.stop(); Speech.stop();
     savedKey = { version: L.BASE.version, count, answers, updatedAt: new Date().toISOString() };
     const persisted = KeyStore.save(savedKey); View.saved(persisted); Controller.setMode('student');
+    ScanDisplay.update();
     $('draftstate').textContent = 'Saved';
-    View.status(persisted ? `Answer key saved. Ready to scan papers.` : 'Answer key ready for this session. Keep this page open; browser storage is unavailable.', 'good');
+    View.status('Place a paper in view, then start the camera or upload a photo.');
+    if (!persisted) $('scankeycontext').textContent += ' · This session only; browser storage is unavailable.';
     View.reveal('scanner');
   });
   $('rescankey').addEventListener('click', () => { Camera.clearPhoto(); Controller.reset(); View.status(Camera.active ? 'Ready to scan another answer key.' : 'Start the camera or upload another key photo.'); View.reveal('scanner'); });
@@ -437,6 +484,7 @@
   $('repeat').addEventListener('click', () => { if (lastGrade) Speech.say(lastGrade); });
   $('voice').addEventListener('change', () => { if (!$('voice').checked) Speech.stop(); $('repeat').disabled = !lastGrade || !Speech.available || !$('voice').checked; });
   $('sheetcount').addEventListener('input', updatePreview);
+  $('format').addEventListener('change', updatePreview);
   $('download').addEventListener('click', async () => {
     if (!L.validCount($('sheetcount').value)) return;
     $('download').disabled = true;
@@ -453,6 +501,6 @@
   });
   if (!Speech.available) { $('voice').checked = false; $('voice').disabled = true; $('voicenote').hidden = false; }
   Draft.show(savedKey ? [...savedKey.answers] : Array(10).fill(''), [], !!savedKey);
-  if (savedKey) { $('draftstate').textContent = 'Saved'; $('sheetcount').value = savedKey.count; }
-  View.saved(); Controller.setMode(Controller.mode); updatePreview(); updateStandOptions();
+  if (savedKey) $('draftstate').textContent = 'Saved';
+  View.saved(); Controller.setMode(Controller.mode); updatePreview(); updateStandOptions(); ScanDisplay.update();
 })();

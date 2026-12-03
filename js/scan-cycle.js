@@ -194,11 +194,11 @@
       const changed = (missing >= 3 && fromCapture.fraction > .015) || strong(fromCapture);
       this.previous = scene;
       if (!changed) {
-        if (this.motionSince !== null && now - this.motionSince > 750) { this.motionFrames = 0; this.motionSince = null; }
+        if (this.motionSince !== null && now - this.motionSince > Math.max(750, this.maxGapMs)) { this.motionFrames = 0; this.motionSince = null; }
         return 'held';
       }
       // A moving sheet can briefly cross its original position between two changed frames.
-      if (this.motionSince === null || now - this.motionSince > 1000) { this.motionSince = now; this.motionFrames = 0; }
+      if (this.motionSince === null || now - this.motionSince > Math.max(1000, this.maxGapMs * 2)) { this.motionSince = now; this.motionFrames = 0; }
       this.motionFrames++;
       if (this.motionFrames < 2 || now - this.motionSince < this.minMotionMs) return 'held';
       this.phase = 'settling'; this.motionFrames = 0; this.motionSince = null; this.stillReference = scene;

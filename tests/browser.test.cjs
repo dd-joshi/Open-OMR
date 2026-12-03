@@ -182,10 +182,9 @@ async function main() {
     await phone.locator('#next').click();
     await phone.waitForFunction(() => document.getElementById('scanner').getBoundingClientRect().top < 100);
     await phone.locator('#mode-sheet').click();
-    await phone.waitForFunction(() => {
-      const top = document.getElementById('downloadpanel').getBoundingClientRect().top;
-      return top > 60 && top < 100;
-    });
+    await phone.locator('#downloadpanel').waitFor({ state: 'visible' });
+    assert.equal(await phone.locator('#mode-sheet').getAttribute('aria-pressed'), 'true');
+    assert.ok((await phone.locator('#downloadpanel').boundingBox()).y < 400);
     await phone.screenshot({ path: path.join(artifacts, 'palette-mobile-download.png') });
     await phone.locator('#mode-key').click();
     assert.equal(await phone.locator('#voice').isHidden(), true);

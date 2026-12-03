@@ -1,0 +1,50 @@
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.OMR_PLAYWRIGHT || 'playwright-core');
+const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
+const url=process.env.OMR_TEST_URL || 'http://127.0.0.1:8000/OMR_Scanner_V1_1.html';
+async function main(){
+ const browser=await chromium.launch({headless:true,executablePath:process.env.OMR_CHROMIUM});
+ try {
+  const page=await browser.newPage({viewport:{width:844,height:390},acceptDownloads:true,reducedMotion:'reduce'});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(url);await page.locator('#manualkey').click();await page.locator('#keycount').fill('40');
+  await page.locator('#keygrid select').evaluateAll(ss=>ss.forEach((s,i)=>{s.value='ABCD'[i%4];s.dispatchEvent(new Event('change'))}));
+  await page.locator('#savekey').click();
+  assert.equal(await page.locator('#keyheader').isHidden(),true);
+  assert.match(await page.locator('#scankeycontext').textContent(),/Using saved answer key: 40 questions/);
+  assert.doesNotMatch(await page.locator('#status').textContent(),/Answer key saved/);
+  const camera=await page.locator('#view').boundingBox(),result=await page.locator('#resultpanel').boundingBox();
+  assert.ok(result.x>camera.x+camera.width,'Landscape marks should be beside the camera');
+  assert.ok(camera.width/result.width>1.3,'Camera should dominate landscape width');
+  await page.screenshot({path:path.join(os.tmpdir(),'omr-browser-results','landscape-after.png'),fullPage:true});
+  await page.locator('#scanfullscreen').click();
+  await page.waitForFunction(()=>!!document.fullscreenElement);
+  assert.equal(await page.locator('#scanworkspace').evaluate(el=>el.classList.contains('scan-fullscreen')),true);
+  await page.screenshot({path:path.join(os.tmpdir(),'omr-browser-results','landscape-fullscreen.png')});
+  await page.locator('#scanfullscreen').click(); await page.waitForFunction(()=>!document.fullscreenElement);
+  await page.locator('#mode-sheet').click();
+  assert.equal(await page.locator('#keyheader').isHidden(),true);
+  assert.match(await page.locator('#sheetcontext').textContent(),/does not change your saved answer key/);
+  assert.equal(await page.locator('#format').inputValue(),'pdf');
+  assert.equal(await page.locator('#sheetcount').inputValue(),'10','Generator must not inherit saved-key count');
+  await page.locator('#sheetcount').fill('12');
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('omr.v2.key')).count),40);
+  const ready=page.waitForEvent('download');await page.locator('#download').click();const download=await ready;
+  const target=path.join(os.tmpdir(),'omr-browser-results','ui-a4-12.pdf');await download.saveAs(target);
+  const pdf=(await fs.readFile(target)).toString('latin1');
+  assert.ok(pdf.startsWith('%PDF-1.4'));assert.match(pdf,/\/MediaBox \[0 0 841\.88976 595\.27559\]/);
+  assert.match(pdf,/12 QUESTIONS/);
+  await page.screenshot({path:path.join(os.tmpdir(),'omr-browser-results','blank-scope-after.png'),fullPage:true});
+  await page.locator('#mode-student').click();
+  assert.match(await page.locator('#scankeycontext').textContent(),/40 questions/);
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('#landscape-hint').waitFor({state:'visible'});
+  assert.equal(await page.locator('#landscape-hint').isVisible(),true);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.locator('#mode-sheet').click();assert.equal(await page.locator('#landscape-hint').isHidden(),true);
+  await page.locator('#mode-key').click();assert.equal(await page.locator('#keyheader').isVisible(),true);
+  assert.deepEqual(errors,[]);
+  console.log('Landscape workstation/fullscreen, portrait fallback, key/generator scope and A4 PDF UI download: passed.');
+ }finally{await browser.close();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1});
