@@ -1,13 +1,13 @@
 /* Image recognition and grading. Independent of camera, storage and UI. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./layout.js'));
-  else root.OMR = factory(root.SheetLayout);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Layout) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./layout.js'), require('./omr-core.js'));
+  else root.OMR = factory(root.SheetLayout, root.OMRCore);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Layout, Core) {
   'use strict';
   const B = Layout.BASE;
   const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-  const median = a => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+  const { median, sample } = Core;
   function homography(src, dst) {
     const a = [];
     for (let i = 0; i < 4; i++) {
@@ -31,11 +31,6 @@
       const t = v[6] * x + v[7] * y + 1;
       return [(v[0] * x + v[1] * y + v[2]) / t, (v[3] * x + v[4] * y + v[5]) / t];
     };
-  }
-  function sample(g, w, h, x, y) {
-    if (!Number.isFinite(x + y) || x < 0 || y < 0 || x >= w - 1 || y >= h - 1) return 255;
-    const ix = Math.floor(x), iy = Math.floor(y), a = x - ix, b = y - iy, k = iy * w + ix;
-    return (1 - b) * ((1 - a) * g[k] + a * g[k + 1]) + b * ((1 - a) * g[k + w] + a * g[k + w + 1]);
   }
   function components(g, w, h, threshold) {
     const seen = new Uint8Array(g.length), queue = new Int32Array(g.length), out = [];
@@ -78,31 +73,17 @@
     return Layout.readCode(bits);
   }
   function ring(g, w, h, H, point) {
-    const bg = [], edge = [];
-    for (let i = 0; i < 20; i++) {
-      const t = i * Math.PI / 10, cs = Math.cos(t), sn = Math.sin(t);
-      const at = r => sample(g, w, h, ...H(point[0] + cs * r, point[1] + sn * r));
-      bg.push(at(16));
-      edge.push(Math.min(at(10.5), at(11.5), at(12.5), at(13)));
-    }
-    const white = median(bg);
-    return { bg: white, hits: edge.filter(v => white - v > 25).length, contrast: edge.reduce((s, v) => s + Math.max(0, white - v), 0) / edge.length };
+    return Core.ring(g, w, h, H, point, B.bubbleRadius);
   }
   function measure(g, w, h, H, point) {
-    const r = ring(g, w, h, H, point), cutoff = Math.min(r.bg - 35, r.bg * .74);
-    let n = 0, dark = 0;
-    for (let y = -7; y <= 7; y += 1.4) for (let x = -7; x <= 7; x += 1.4) {
-      if (x * x + y * y > 49) continue;
-      n++; if (sample(g, w, h, ...H(point[0] + x, point[1] + y)) < cutoff) dark++;
-    }
-    return { ...r, fill: dark / n };
+    return Core.measure(g, w, h, H, point, B.bubbleRadius);
   }
   function detect(rgba, w, h, { markersOnly = false } = {}) {
-    const g = new Uint8Array(w * h), hist = new Uint32Array(256);
-    for (let i = 0, j = 0; i < g.length; i++, j += 4) { g[i] = Math.round(.299 * rgba[j] + .587 * rgba[j + 1] + .114 * rgba[j + 2]); if (i % 4 === 0) hist[g[i]]++; }
+    const g = Core.gray(rgba, w, h), hist = new Uint32Array(256);
+    for (let i = 0; i < g.length; i += 4) hist[g[i]]++;
     let sum = 0, white = 255;
     for (let i = 0; i < 256; i++) { sum += hist[i]; if (sum >= Math.ceil(g.length / 4) * .85) { white = i; break; } }
-    const candidates = components(g, w, h, Math.max(45, Math.min(160, white * .6)));
+    const candidates = components(g, w, h, Math.max(48, Math.min(155, white * .58)));
     let sheetFound = false, geometryFound = false, largestBubble = 0;
     const fail = (message, stage = 'alignment') => ({ ok: false, message, markerCandidates: candidates, sheetFound, diagnostics: { stage, candidates: candidates.length, bubblePixels: largestBubble } });
     if (markersOnly) return fail('');

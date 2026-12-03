@@ -88,7 +88,7 @@ async function main() {
     assert.equal(await page.evaluate(() => window.__spoken.length), 0);
     await upload(page, 17, { angle: 180, format: 'jpg' });
     assert.equal(await page.locator('#score').textContent(), '17 / 17');
-    assert.equal(await page.evaluate(() => window.__spoken.at(-1)), '17 marks out of 17.');
+    assert.equal(await page.evaluate(() => window.__spoken.at(-1)), '17');
     await page.reload(); await page.locator('#sheetpreview canvas').waitFor({ state: 'attached' });
     assert.equal(await page.locator('#totalquestions').textContent(), '17');
     assert.equal(await page.locator('#score').textContent(), '—');

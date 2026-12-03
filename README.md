@@ -7,7 +7,7 @@ Open `OMR_Scanner_V1_1.html` with its `styles.css` and `js` folder alongside it.
 1. Open **Blank sheet**, choose 1–40 questions, and press **Download sheet**. A4 portrait PDF is the default print format; PNG and JPG are also available. Print the whole panel or insert it below your questions. Keep all five squares and the small sheet code intact.
 2. Fill the teacher's copy with one correct A–D answer for every question. In **Answer key**, start the camera or choose a photo. The question count and answers populate automatically.
 3. Review the key. Blank, faint and multiple answers must be corrected before saving. Press **Save answer key**. The Answer key tab shows the saved totals; Scan papers shows which saved key is being used. The key is saved on this browser; storage restrictions fall back to this session.
-4. Open **Scan papers**, then start the camera or upload a student photo. Matching sheets are graded at 1 mark per correct answer, with no negative marking. Marks are spoken when the browser supports speech and **Read marks aloud** is enabled.
+4. Open **Scan papers**, then start the camera or upload a student photo. Matching sheets are graded at 1 mark per correct answer, with no negative marking. With **Read marks aloud** enabled, normal results speak just the score (for example, “7”); uncertain answers keep a review warning. Totals and scan numbers remain on screen.
 5. For hands-free use, enable **Auto scan next paper** and choose **After the paper moves** in **Scan settings** before starting the camera. The first sheet is read after a steady hold. After each spoken result, visible movement around the answer panel starts the next attempt. The panel and its detected answers must then remain steady for the selected time (2 seconds by default) before another result is spoken. An empty-desk gap is not required. Identical answers, identical marks and repeated zero scores are announced again after a new movement event.
 6. Use **Pause scanning** when writing near the answer grid or handling a graded paper. Resume before changing the next sheet. **Next paper** remains available to force a new attempt if the swap was not visible to the camera. With Auto scan next paper off, each camera result waits for Next paper. Choosing another photo starts a new scan directly.
 
@@ -45,6 +45,8 @@ Image recognition runs in a browser worker when available. The required consecut
 
 Small bubbles, unreadable codes, blur and shadows retain strict rejection checks and now have specific guidance. **Trouble reading?** shows the image dimensions, last processing time and read stage for diagnosis. Use the current five-marker sheet, fill bubbles darkly, and move closer if prompted.
 
+The image-sampling core is adapted from the supplied working scanner: minimum-channel grayscale preserves coloured ink, and local-background sampling measures filled bubbles. Sampling distances are scaled to the generated sheet's bubble radius, with a wider white halo for camera blur. Five-marker geometry, the count code, rotation support, quality checks and continuous-scan modes remain in their existing modules.
+
 ## Sheet format
 
 The new v2 format uses four corner squares and a fifth square off centre on one edge. The fifth square identifies orientation; the detector handles arbitrary in-plane rotation and moderate perspective distortion. Keep the camera roughly parallel to a flat sheet and all bubbles visible.
@@ -58,6 +60,7 @@ A4 PDFs are portrait vector pages at 210 × 297 mm, with at least 10 mm margins.
 | File | Responsibility |
 | --- | --- |
 | `js/layout.js` | Question limit, shared sheet coordinates and count code |
+| `js/omr-core.js` | Grayscale, interpolation, ring confidence and fill sampling adapted from the working scanner |
 | `js/omr.js` | Five-marker detection, rotation/perspective mapping, mark classification and grading; also usable from Node |
 | `js/sheet.js` | Blank-sheet preview and PDF/PNG/JPG download |
 | `js/pdf-export.js` | Offline vector A4 portrait PDF serialization |

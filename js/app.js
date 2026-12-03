@@ -26,10 +26,9 @@
     say(grade) {
       this.stop();
       if (!this.available || !$('voice').checked) return;
-      const prefix = grade.paperNumber ? `Scan ${grade.paperNumber}. ` : '';
-      const text = prefix + (grade.review ? `Review needed. ${grade.correct} confirmed marks out of ${grade.total}. ${grade.review} ${grade.review === 1 ? 'answer needs' : 'answers need'} checking.` : `${grade.correct} marks out of ${grade.total}.`);
+      const text = grade.review ? `Review needed. ${grade.correct} confirmed marks. ${grade.review} ${grade.review === 1 ? 'answer needs' : 'answers need'} checking.` : String(grade.correct);
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'en-IN'; utterance.rate = 1.05;
+      utterance.lang = 'en-IN'; utterance.rate = .92;
       this.utterance = utterance;
       const token = this.token;
       this.busy = true;

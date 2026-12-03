@@ -1,5 +1,5 @@
 /* No images leave the browser. Only measurements return to the page. */
-importScripts('layout.js', 'omr.js', 'scan-cycle.js');
+importScripts('layout.js', 'omr-core.js', 'omr.js', 'scan-cycle.js');
 self.onmessage = ({ data }) => {
   try {
     const { id, rgba, width, height, options } = data;

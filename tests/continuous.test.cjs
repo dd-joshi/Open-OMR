@@ -87,7 +87,7 @@ async function main() {
     await setScene('paper'); await waitPhase('held');
     assert.equal(await spoken(), 1);
     assert.equal(await page.locator('#score').textContent(), '10 / 10');
-    assert.equal(await page.evaluate(() => __spoken[0]), 'Scan 1. 10 marks out of 10.');
+    assert.equal(await page.evaluate(() => __spoken[0]), '10');
     await page.waitForTimeout(1500); assert.equal(await spoken(), 1);
     for (const scene of ['hand','partial','changedDesk']) { await setScene(scene); await page.waitForTimeout(1600); assert.equal(await spoken(), 1); assert.equal(await page.locator('#scanner').getAttribute('data-cycle-phase'), 'held'); }
     await setScene('desk'); await page.waitForTimeout(400); await setScene('paper'); await page.waitForTimeout(1400);
@@ -96,14 +96,14 @@ async function main() {
 
     await setScene('desk'); await waitPhase('ready'); await setScene('paper'); await waitPhase('held');
     assert.equal(await spoken(), 2);
-    assert.equal(await page.evaluate(() => __spoken[1]), 'Scan 2. 10 marks out of 10.');
+    assert.equal(await page.evaluate(() => __spoken[1]), '10');
     // A direct paper replacement without a clear gap must stay locked.
     await setScene('review'); await page.waitForTimeout(1600); assert.equal(await spoken(), 2);
     await setScene('desk'); await waitPhase('ready'); await setScene('wrongCount');
     await page.waitForFunction(() => document.getElementById('status').textContent.includes('paper has 11 questions'));
     assert.equal(await spoken(), 2);
     await setScene('review'); await waitPhase('held'); assert.equal(await spoken(), 3);
-    assert.match(await page.evaluate(() => __spoken[2]), /Scan 3\. Review needed/);
+    assert.match(await page.evaluate(() => __spoken[2]), /Review needed/);
     assert.equal(await page.locator('#score').textContent(), '6–7 / 10');
     console.log('Identical next sheet/score is announced again, direct swap stays locked, count mismatch is blocked, uncertain marks request review: passed');
 
@@ -115,7 +115,7 @@ async function main() {
     await setScene('desk'); await waitPhase('ready'); await setScene('blank');
     await page.waitForTimeout(1500); assert.equal(await spoken(), 4);
     await page.waitForFunction(() => window.__spoken.length === 5);
-    assert.equal(await page.evaluate(() => __spoken[4]), 'Scan 5. 0 marks out of 10.');
+    assert.equal(await page.evaluate(() => __spoken[4]), '0');
     console.log('Repeated zero score and speech completion gate: passed');
     await page.screenshot({ path: path.join(os.tmpdir(), 'omr-browser-results', 'continuous-result.png') });
     await page.locator('#stop').click();
@@ -137,7 +137,7 @@ async function main() {
     const settledAt = Date.now(); await setScene('paper');
     await page.waitForFunction(() => __spoken.length === 2);
     assert.equal(Date.now() - settledAt >= 1900, true);
-    assert.equal(await page.evaluate(() => __spoken[1]), 'Scan 2. 10 marks out of 10.');
+    assert.equal(await page.evaluate(() => __spoken[1]), '10');
     console.log('Visible movement → 2-second steady view → same answers and same score spoken again: passed');
 
     await setScene('stacking'); await page.waitForTimeout(1800); await setScene('paper');
@@ -153,7 +153,7 @@ async function main() {
     }
     await swapTo('sevenA', 4); assert.equal(await page.locator('#score').textContent(), '7 / 10');
     await swapTo('sevenB', 5); assert.equal(await page.locator('#score').textContent(), '7 / 10');
-    assert.equal(await page.evaluate(() => __spoken[4]), 'Scan 5. 7 marks out of 10.');
+    assert.equal(await page.evaluate(() => __spoken[4]), '7');
     await swapTo('blank', 6); assert.equal(await page.locator('#score').textContent(), '0 / 10');
     await swapTo('blank', 7); assert.equal(await page.locator('#score').textContent(), '0 / 10');
     console.log('Different responses with equal scores, and repeated zero scores, each announce once: passed');

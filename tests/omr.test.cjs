@@ -3,7 +3,7 @@ const Layout = require('../js/layout.js');
 const OMR = require('../js/omr.js');
 
 // Rasterize known geometry through a projective transform, independently of detection.
-function fixture(count, { angle = 0, perspective = false, missingMarker = false, corruptCode = false, answers } = {}) {
+function fixture(count, { angle = 0, perspective = false, missingMarker = false, corruptCode = false, answers, fillColor } = {}) {
   const layout = Layout.create(count), w = 1100, h = 1000;
   const rad = angle * Math.PI / 180, scale = .66;
   const rotate = ([x, y]) => [550 + ((x - 600) * Math.cos(rad) - (y - 430) * Math.sin(rad)) * scale,
@@ -14,6 +14,7 @@ function fixture(count, { angle = 0, perspective = false, missingMarker = false,
   const marks = answers || Array.from({ length: count }, (_, q) => 'ABCD'[q % 4]).join('');
   for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) {
     const [x, y] = inverse(xx, yy);
+    let filled = false;
     let ink = layout.markers.some(([mx, my], i) => !(missingMarker && i === 4) && Math.abs(x - mx) <= 14 && Math.abs(y - my) <= 14);
     if (Math.abs(y - layout.code.y) < 9) {
       const bit = Math.round((x - layout.code.x) / layout.code.pitch);
@@ -24,11 +25,14 @@ function fixture(count, { angle = 0, perspective = false, missingMarker = false,
       const option = Math.round((x - 132 - col * 270) / 48);
       if (option >= 0 && option < 4) {
         const d = Math.hypot(x - (132 + col * 270 + option * 48), y - (300 + row * 44));
-        if ((d >= 10.9 && d <= 13.1) || (marks[q] === 'ABCD'[option] && d < 10.9)) ink = true;
+        filled = marks[q] === 'ABCD'[option] && d < 10.9;
+        if ((d >= 10.9 && d <= 13.1) || filled) ink = true;
       }
     }
     const k = (yy * w + xx) * 4, bg = 238 - Math.round(12 * xx / w);
-    data[k] = data[k + 1] = data[k + 2] = ink ? 15 : bg; data[k + 3] = 255;
+    if (filled && fillColor) [data[k], data[k + 1], data[k + 2]] = fillColor;
+    else data[k] = data[k + 1] = data[k + 2] = ink ? 15 : bg;
+    data[k + 3] = 255;
   }
   return { data, w, h, marks };
 }
@@ -50,6 +54,12 @@ for (const option of [{ missingMarker: true }, { corruptCode: true }]) {
   const f = fixture(12, option);
   assert.equal(OMR.detect(f.data, f.w, f.h).ok, false);
 }
+const coloured = fixture(40, { fillColor: [80, 200, 255] });
+const colouredRead = OMR.detect(coloured.data, coloured.w, coloured.h);
+assert.equal(colouredRead.ok, true);
+const colouredGrade = OMR.grade(OMR.classify(colouredRead.values), coloured.marks);
+assert.equal(colouredGrade.correct, 40); assert.equal(colouredGrade.review, 0);
+console.log('Coloured pen under uneven illumination: 40/40 with five-marker/code verification.');
 const types = OMR.classify([[.01, .01, .01, .01], [.9, .9, .01, .01], [.3, .01, .01, .01], [.9, .01, .01, .01]]);
 assert.deepEqual(types.map(r => r.type), ['blank', 'multiple', 'review', 'marked']);
 const grade = OMR.grade(types, 'ABCA');

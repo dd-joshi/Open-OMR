@@ -8,7 +8,7 @@ async function main() {
   try {
     const page = await browser.newPage();
     await page.setContent('<!doctype html><html lang="en"><body></body></html>');
-    for (const file of ['layout.js', 'omr.js', 'sheet.js']) await page.addScriptTag({ path: path.resolve('js', file) });
+    for (const file of ['layout.js', 'omr-core.js', 'omr.js', 'sheet.js']) await page.addScriptTag({ path: path.resolve('js', file) });
     const cases = await page.evaluate(() => {
       const template = SheetExport.render(40, 2), ctx = template.getContext('2d');
       const layout = SheetLayout.create(40), key = 'ABCD'.repeat(10);
