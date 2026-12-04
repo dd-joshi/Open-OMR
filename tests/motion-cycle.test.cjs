@@ -24,24 +24,43 @@ const original = scene(), mask = panelMask(points.map(p => [p[0]/width,p[1]/heig
 assert.equal(pixelMotion(original, scene({outside:true}), mask).fraction, 0);
 assert.equal(pixelMotion(original, scene({exposure:10}), mask).fraction, 0);
 const cycle = new MotionCycle();
-cycle.capture(original, areas, 0, points);
-for (let t=300; t<=3000; t+=300) assert.equal(cycle.observe(original, {}, t), 'held');
-assert.equal(cycle.observe(scene({offset:18}), {}, 3300), 'held');
-assert.equal(cycle.observe(original, {}, 3600), 'held'); // Single-frame movement does not rearm.
-assert.equal(cycle.observe(original, {}, 3900), 'held');
-assert.equal(cycle.observe(original, {}, 4200), 'held');
-assert.equal(cycle.observe(scene({offset:18}), {}, 4500), 'held');
-assert.equal(cycle.observe(original, {}, 4800), 'held');
-assert.equal(cycle.observe(scene({offset:18}), {}, 5100), 'moved');
+const answers = [...'ABCD'].map(answer => ({type:'marked', answer, fills:[1,0,0,0]}));
+const evidence = (offset = 0) => ({ ok:true, points:points.map(([x,y])=>[x+offset,y]), markerAreas:Array(4).fill(100) });
+cycle.capture(original, areas, 0, points, answers);
+for (let t=300; t<=3000; t+=300) assert.equal(cycle.observe(original, evidence(), t, answers), 'held');
+assert.equal(cycle.observe(scene({offset:18}), evidence(18), 3300, answers), 'held');
+assert.equal(cycle.observe(original, evidence(), 3600, answers), 'held'); // Single-frame movement does not rearm.
+assert.equal(cycle.observe(original, evidence(), 3900, answers), 'held');
+assert.equal(cycle.observe(original, evidence(), 4200, answers), 'held');
+assert.equal(cycle.observe(scene({offset:18}), evidence(18), 4500, answers), 'held');
+assert.equal(cycle.observe(original, evidence(), 4800, answers), 'held');
+assert.equal(cycle.observe(scene({offset:18}), evidence(18), 5100, answers), 'moved');
 assert.equal(cycle.phase, 'settling');
 assert.equal(cycle.observe(original, {}, 5400), 'moving');
 assert.equal(cycle.observe(original, {}, 5700), 'ready');
 // The same pixels after visible movement represent a fresh scan opportunity.
-cycle.capture(original, areas, 6000, points);
+cycle.capture(original, areas, 6000, points, answers);
 assert.equal(cycle.phase, 'held');
 cycle.pause();
-assert.equal(cycle.observe(scene({offset:18}), {}, 6300), 'held');
-assert.equal(cycle.observe(scene({offset:18}), {}, 6600), 'held');
+assert.equal(cycle.observe(scene({offset:18}), evidence(18), 6300, answers), 'held');
+assert.equal(cycle.observe(scene({offset:18}), evidence(18), 6600, answers), 'held');
 cycle.manualNext(); assert.equal(cycle.phase, 'ready');
-assert.equal(cycle.observe(original, {}, 9000), 'held'); // A long frame gap reanchors a held result.
+assert.equal(cycle.observe(original, evidence(), 9000, answers), 'ready'); // Manual Next clears the old held reference.
+cycle.capture(original, areas, 9300, points, answers);
+for (let t = 9600; t <= 10200; t += 300) assert.equal(cycle.observe(original, evidence(), t, answers), 'held');
+const sameScore = [...answers].reverse();
+assert.equal(cycle.observe(original, evidence(), 10500, sameScore), 'held');
+assert.equal(cycle.observe(original, evidence(), 10800, sameScore), 'held');
+assert.equal(cycle.observe(original, evidence(), 11100, sameScore), 'moved');
+cycle.capture(original, areas, 11400, points, answers);
+const uncertain = answers.map(row => ({...row, type:'review', answer:''}));
+for (let t = 11700; t <= 12300; t += 300) assert.equal(cycle.observe(original, evidence(), t, uncertain), 'held');
+for (let t = 12600; t <= 13200; t += 300) assert.equal(cycle.observe(scene({cover:true}), {ok:false}, t), 'held');
+assert.equal(cycle.observe(scene({cover:true}), {ok:false}, 13500), 'moved');
+cycle.capture(original, areas, 13800, points, answers);
+for (let t = 14100; t <= 15600; t += 300) assert.equal(cycle.observe(original, {ok:false, sheetFound:true}, t), 'held');
+// One noisy frame after focus failures is insufficient.
+assert.equal(cycle.observe(scene({cover:true}), {ok:false}, 15900), 'held');
+assert.equal(cycle.observe(original, evidence(), 16200, answers), 'held');
+for (let t = 16500; t <= 18000; t += 300) assert.equal(cycle.observe(scene({offset:1}), evidence(1), t, answers), 'held');
 console.log('Panel-only motion, exposure normalization, single-frame noise, move/settle, identical sheets and pause/resume: passed.');

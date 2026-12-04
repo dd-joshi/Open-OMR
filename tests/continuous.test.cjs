@@ -11,8 +11,19 @@ async function main() {
     await context.addInitScript(() => {
       localStorage.setItem('omr.v2.key', JSON.stringify({ version: 2, count: 10, answers: 'ABCDABCDAB' }));
       window.__spoken = [];
-      speechSynthesis.speak = utterance => { window.__spoken.push(utterance.text); setTimeout(() => utterance.onend?.(), window.__speechDelay || 50); };
-      speechSynthesis.cancel = () => {};
+      window.__speechToken = 0; window.__synthSpeaking = false;
+      Object.defineProperty(speechSynthesis, 'speaking', { configurable: true, get: () => window.__synthSpeaking });
+      Object.defineProperty(speechSynthesis, 'pending', { configurable: true, get: () => false });
+      speechSynthesis.speak = utterance => {
+        const token = ++window.__speechToken, dropEnd = !!window.__dropSpeechEnd;
+        window.__synthSpeaking = true; window.__spoken.push(utterance.text);
+        setTimeout(() => {
+          if (token !== window.__speechToken) return;
+          window.__synthSpeaking = false;
+          if (!dropEnd) utterance.onend?.();
+        }, window.__speechDelay || 50);
+      };
+      speechSynthesis.cancel = () => { window.__speechToken++; window.__synthSpeaking = false; };
       window.__locks = [];
       Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => {
         const lock = new EventTarget(); lock.released = false;
@@ -23,7 +34,9 @@ async function main() {
     const page = await context.newPage(), errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(url); await page.locator('#sheetpreview canvas').waitFor({ state: 'attached' });
-    assert.equal(await page.locator('#continuous').isChecked(), false);
+    assert.equal(await page.locator('#continuous').isChecked(), true);
+    assert.equal(await page.locator('#cyclemode').inputValue(), 'motion');
+    assert.equal(await page.locator('#settletime').inputValue(), '300');
     const images = {};
     for (const [name, count, options] of [['paper',10,{angle:37}], ['wrongCount',11,{}], ['review',10,{kind:'mixed'}], ['blank',10,{kind:'blank'}], ['sevenA',10,{answers:'BCDDABCDAB'}], ['sevenB',10,{answers:'ABCDABCABC'}]]) {
       images[name] = (await fixture(page, count, options)).buffer.toString('base64');
@@ -71,9 +84,81 @@ async function main() {
     const setScene = kind => page.evaluate(kind => { window.__scene = kind; }, kind);
     const waitPhase = phase => page.waitForFunction(phase => document.getElementById('scanner').dataset.cyclePhase === phase, phase);
     const spoken = () => page.evaluate(() => window.__spoken.length);
+    async function expectNextRead(expected, maximumMs = 2200) {
+      const started = Date.now();
+      try { await page.waitForFunction(expected => __spoken.length >= expected, expected, { timeout: maximumMs + 1000 }); }
+      catch (error) { console.error(await page.evaluate(() => ({ phase: document.getElementById('scanner').dataset.cyclePhase, status: document.getElementById('status').textContent, spoken: __spoken }))); throw error; }
+      const elapsed = Date.now() - started;
+      assert.equal(await spoken(), expected, 'A stable paper must produce exactly one announcement.');
+      assert.ok(elapsed < maximumMs, `Read took ${elapsed} ms; expected < ${maximumMs} ms.`);
+      return elapsed;
+    }
+
+    // Default stand mode must read without changing any options or pressing Next.
+    const initialStarted = Date.now();
+    await page.locator('#start').click();
+    await expectNextRead(1, 2600);
+    assert.equal(await page.locator('#score').textContent(), '10 / 10');
+    assert.equal(await page.locator('#scanner').getAttribute('data-cycle-phase'), 'held');
+    await page.waitForTimeout(1400); assert.equal(await spoken(), 1);
+    console.log(`Default motion auto scan reads the first paper without setup (${Date.now()-initialStarted-1400} ms); untouched paper stays silent: passed`);
+
+    // First align the paper, then swap only its answer vector at the exact same position.
+    await setScene('sevenA'); await expectNextRead(2);
+    assert.equal(await page.locator('#score').textContent(), '7 / 10');
+    const identicalPositionStarted = Date.now();
+    await setScene('sevenB'); await expectNextRead(3);
+    assert.equal(await page.locator('#score').textContent(), '7 / 10');
+    assert.deepEqual(await page.evaluate(() => __spoken.slice(1,3)), ['7','7']);
+    assert.ok(Date.now()-identicalPositionStarted < 2500);
+    await page.waitForTimeout(1300); assert.equal(await spoken(), 3);
+    console.log('Instantaneous same-position different answer vectors with equal marks each announce once: passed');
+
+    // Actual visible change still allows a fresh read of pixel-identical answers.
+    await setScene('hand'); await page.waitForTimeout(1200); assert.equal(await spoken(), 3);
+    await setScene('sevenB'); await expectNextRead(4);
+    assert.equal(await page.evaluate(() => __spoken[3]), '7');
+    // Some mobile speech engines stop speaking without delivering their end event.
+    await page.evaluate(() => { window.__dropSpeechEnd = true; });
+    await page.locator('#next').click(); await expectNextRead(5);
+    await page.waitForFunction(() => !speechSynthesis.speaking);
+    await page.evaluate(() => { window.__dropSpeechEnd = false; });
+    await setScene('sevenA'); await expectNextRead(6, 3000);
+    assert.equal(await page.evaluate(() => __spoken[5]), '7');
+    console.log('Idle speech engine with missing end callback recovers for the next aligned paper: passed');
+    const streamTrackId = await page.evaluate(() => __stream.getVideoTracks()[0].id);
+    await page.locator('#continuous').uncheck();
+    assert.equal(await page.locator('#stop').isVisible(), true);
+    assert.equal(await page.evaluate(() => __stream.getVideoTracks()[0].readyState), 'live');
+    await page.waitForTimeout(650); assert.equal(await spoken(), 6);
+    const manualStarted = Date.now();
+    await page.locator('#next').click(); await expectNextRead(7, 1800);
+    assert.equal(await page.locator('#score').textContent(), '7 / 10');
+    console.log(`Visible change with identical paper and manual Next fast read (${Date.now()-manualStarted} ms): passed`);
     await page.locator('#continuous').check();
+    if (!await page.locator('#continuoussettings').evaluate(el => el.open)) await page.locator('#standsummary').click();
+    await page.locator('#settletime').selectOption('1500');
+    assert.equal(await page.locator('#stop').isVisible(), true);
+    assert.equal(await page.evaluate(() => __stream.getVideoTracks()[0].id), streamTrackId);
+    assert.equal(await page.evaluate(() => __stream.getVideoTracks()[0].readyState), 'live');
+    await page.waitForTimeout(650); assert.equal(await spoken(), 7);
+    console.log('Hot auto/manual and hold-time changes keep the same live camera and do not reread the held paper: passed');
+    await page.locator('#stop').click(); await page.evaluate(() => { clearInterval(__timer); window.__spoken=[]; window.__scene='paper'; });
+    if (process.env.OMR_TEST_QUICK_ONLY === '1') {
+      assert.equal(await page.evaluate(() => __stream.getTracks().every(track => track.readyState === 'ended')), true);
+      assert.equal(await page.evaluate(() => __locks.every(lock => lock.released)), true);
+      assert.deepEqual(errors, []);
+      console.log('Focused default fast-cycle regression and resource cleanup: passed');
+      return;
+    }
+
+    // Keep the previous longer-hold regression coverage explicit, rather than
+    // making its two-second timing assertions depend on today's faster default.
+    await page.locator('#continuous').check();
+    if (!await page.locator('#continuoussettings').evaluate(el => el.open)) await page.locator('#standsummary').click();
+    await page.locator('#settletime').selectOption('2000');
     if (process.env.OMR_TEST_MOTION_ONLY !== '1') {
-    await page.locator('#standsummary').click(); await page.locator('#cyclemode').selectOption('empty'); await page.locator('#start').click();
+    await page.locator('#cyclemode').selectOption('empty'); await page.locator('#start').click();
     await waitPhase('setup'); await page.waitForTimeout(1300); assert.equal(await spoken(), 0);
     await page.locator('#calibrate').click();
     await page.waitForFunction(() => document.getElementById('status').textContent.includes('Remove the paper before'));

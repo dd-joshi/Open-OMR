@@ -56,13 +56,13 @@
         <p class="muted" id="scankeycontext"></p>
         <div class="scan-options">
           <label class="check-label"><input id="voice" type="checkbox" checked> Read marks aloud</label>
-          <label class="check-label"><input id="continuous" type="checkbox"> Auto scan next paper</label>
+          <label class="check-label"><input id="continuous" type="checkbox" checked> Auto scan next paper</label>
         </div>
         <details class="scan-settings" id="continuoussettings">
           <summary id="standsummary">Scan settings <span class="subtle" id="standvalue"></span></summary>
           <div id="continuousoptions" hidden>
             <label class="setting-label" for="cyclemode">Start next scan<select id="cyclemode"><option value="motion">After the paper moves</option><option value="empty">After the desk is clear</option></select></label>
-            <label class="setting-label" for="settletime">Hold still for<select id="settletime"><option value="1500">1.5 seconds</option><option value="2000" selected>2 seconds</option><option value="3000">3 seconds</option></select></label>
+            <label class="setting-label" for="settletime">Hold still for<select id="settletime"><option value="300" selected>Quick scan (0.3 seconds)</option><option value="1500">1.5 seconds</option><option value="2000">2 seconds</option><option value="3000">3 seconds</option></select></label>
             <p class="muted" id="continuoushelp">Change the paper, then hold it still. The marks are read again even if they match the previous paper.</p>
           </div>
           <p class="muted" id="standhint" hidden>Pause scanning while writing near the answer grid.</p>

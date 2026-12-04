@@ -32,20 +32,20 @@
       return [(v[0] * x + v[1] * y + v[2]) / t, (v[3] * x + v[4] * y + v[5]) / t];
     };
   }
-  function components(g, w, h, threshold) {
-    const seen = new Uint8Array(g.length), queue = new Int32Array(g.length), out = [];
+  function components(ink, w, h) {
+    const seen = new Uint8Array(ink.length), queue = new Int32Array(ink.length), out = [];
     const maxSide = Math.min(w, h) * .15;
-    for (let i = 0; i < g.length; i++) {
-      if (seen[i] || g[i] >= threshold) continue;
+    for (let i = 0; i < ink.length; i++) {
+      if (seen[i] || !ink[i]) continue;
       let head = 0, tail = 1, x0 = w, x1 = 0, y0 = h, y1 = 0, sx = 0, sy = 0;
       queue[0] = i; seen[i] = 1;
       while (head < tail) {
         const k = queue[head++], x = k % w, y = (k / w) | 0;
         sx += x; sy += y; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-        if (x > 0 && !seen[k - 1] && g[k - 1] < threshold) { seen[k - 1] = 1; queue[tail++] = k - 1; }
-        if (x < w - 1 && !seen[k + 1] && g[k + 1] < threshold) { seen[k + 1] = 1; queue[tail++] = k + 1; }
-        if (y > 0 && !seen[k - w] && g[k - w] < threshold) { seen[k - w] = 1; queue[tail++] = k - w; }
-        if (y < h - 1 && !seen[k + w] && g[k + w] < threshold) { seen[k + w] = 1; queue[tail++] = k + w; }
+        if (x > 0 && !seen[k - 1] && ink[k - 1]) { seen[k - 1] = 1; queue[tail++] = k - 1; }
+        if (x < w - 1 && !seen[k + 1] && ink[k + 1]) { seen[k + 1] = 1; queue[tail++] = k + 1; }
+        if (y > 0 && !seen[k - w] && ink[k - w]) { seen[k - w] = 1; queue[tail++] = k - w; }
+        if (y < h - 1 && !seen[k + w] && ink[k + w]) { seen[k + w] = 1; queue[tail++] = k + w; }
       }
       const bw = x1 - x0 + 1, bh = y1 - y0 + 1, fill = tail / (bw * bh);
       // A rotated solid square can occupy only half of its axis-aligned box.
@@ -75,15 +75,15 @@
   function ring(g, w, h, H, point) {
     return Core.ring(g, w, h, H, point, B.bubbleRadius);
   }
-  function measure(g, w, h, H, point) {
-    return Core.measure(g, w, h, H, point, B.bubbleRadius);
+  function measure(g, w, h, H, point, outline) {
+    return Core.measure(g, w, h, H, point, B.bubbleRadius, outline);
   }
   function detect(rgba, w, h, { markersOnly = false } = {}) {
     const g = Core.gray(rgba, w, h), hist = new Uint32Array(256);
     for (let i = 0; i < g.length; i += 4) hist[g[i]]++;
     let sum = 0, white = 255;
     for (let i = 0; i < 256; i++) { sum += hist[i]; if (sum >= Math.ceil(g.length / 4) * .85) { white = i; break; } }
-    const candidates = components(g, w, h, Math.max(48, Math.min(155, white * .58)));
+    const candidates = components(Core.inkMask(g, w, h, Math.max(48, Math.min(155, white * .58))), w, h);
     let sheetFound = false, geometryFound = false, largestBubble = 0;
     const fail = (message, stage = 'alignment') => ({ ok: false, message, markerCandidates: candidates, sheetFound, diagnostics: { stage, candidates: candidates.length, bubblePixels: largestBubble } });
     if (markersOnly) return fail('');
@@ -128,7 +128,7 @@
         const ringMean = checks.reduce((s, r) => s + r.contrast, 0) / checks.length;
         if (ringMean < 40 || checks.filter(r => r.hits >= 13 && r.contrast > 30).length < Math.ceil(checks.length * .9)) continue;
         const error = ratios.reduce((s, r) => s + Math.abs(Math.log(r)), 0);
-        found.push({ H, points, fifth: fifth.p, markerAreas: markers.map(m => m.area), layout, ringMean, rank: ringMean - error * 10 });
+        found.push({ H, points, fifth: fifth.p, markerAreas: markers.map(m => m.area), layout, ringChecks: checks, ringMean, rank: ringMean - error * 10 });
       }
     }
     found.sort((a, b) => b.rank - a.rank);
@@ -138,7 +138,7 @@
       if (geometryFound) return fail('Keep the small sheet code clear. Use a sheet downloaded from this app.', 'sheet-code');
       return fail('Keep the full answer sheet in view. Move closer or improve the light.');
     }
-    const best = found[0], values = best.layout.bubbles.map(row => row.map(p => measure(g, w, h, best.H, p)));
+    const best = found[0], values = best.layout.bubbles.map((row, q) => row.map((p, option) => measure(g, w, h, best.H, p, best.ringChecks[q * best.layout.options.length + option])));
     if (values.flat().some(r => r.bg < 110)) return fail('Too much shadow. Use even lighting.', 'shadow');
     return { ok: true, count: best.layout.count, points: best.points, fifth: best.fifth, markerAreas: best.markerAreas, markerCandidates: candidates, sheetFound: true, values, ringMean: best.ringMean, diagnostics: { stage: 'verified', bubblePixels: largestBubble } };
   }

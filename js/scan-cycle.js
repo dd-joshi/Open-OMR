@@ -153,32 +153,39 @@
       this.phase = 'ready'; this.reference = null; this.previous = null; this.stillReference = null;
       this.mask = panelMask(null); this.anchors = []; this.lastAt = null;
       this.motionFrames = 0; this.motionSince = null; this.reanchor = false;
+      this.answers = null; this.answerSignature = ''; this.answerFrames = 0; this.lostFrames = 0;
     }
     pause() {
       this.motionFrames = 0; this.motionSince = null; this.previous = null; this.stillReference = null; this.reanchor = true;
+      this.answerSignature = ''; this.answerFrames = 0; this.lostFrames = 0;
       if (this.reference) this.phase = 'held';
     }
-    manualNext() { this.phase = 'ready'; this.previous = null; this.stillReference = null; this.motionFrames = 0; this.motionSince = null; this.reanchor = false; }
-    capture(scene, markerAreas, now, points) {
+    manualNext() { this.reset(); }
+    capture(scene, markerAreas, now, points, rows = null) {
       this.reference = scene; this.previous = scene; this.stillReference = scene;
       const normalized = points.map(p => [p[0] / scene.width, p[1] / scene.height]);
       this.mask = inkFocus(scene, panelMask(normalized));
       this.anchors = normalized.map((p, i) => ({ p, area: markerAreas[i] }));
       this.phase = 'held'; this.lastAt = now; this.motionFrames = 0; this.motionSince = null; this.reanchor = false;
+      this.answers = rows; this.answerSignature = ''; this.answerFrames = 0; this.lostFrames = 0;
     }
-    observe(scene, evidence, now) {
+    observe(scene, evidence, now, rows = null) {
       if (this.lastAt !== null && (now - this.lastAt > this.maxGapMs || now < this.lastAt)) this.pause();
       this.lastAt = now;
       if (this.reference && Math.abs(scene.aspect / this.reference.aspect - 1) > .005) {
         this.reset(); this.previous = scene; return 'reposition';
       }
       if (this.reanchor) {
-        if (this.reference) this.reference = scene;
-        this.previous = scene; this.stillReference = scene; this.reanchor = false;
+        // Resume from a verified view. Handling during a pause is deliberately
+        // excluded from the next paper's observed movement.
+        if (this.reference && evidence.ok) this.capture(scene, evidence.markerAreas.map(area => area / (scene.width * scene.height)), now, evidence.points, rows);
+        else if (!this.reference) { this.previous = scene; this.stillReference = scene; this.reanchor = false; }
         return this.phase === 'held' ? 'held' : 'ready';
       }
       if (this.phase !== 'held') {
-        if (evidence.ok) this.mask = panelMask(evidence.points.map(p => [p[0] / scene.width, p[1] / scene.height]));
+        // Verified marker positions and answer evidence are accumulated by the
+        // controller. Sparse scene pixels must not continually reset that hold.
+        if (evidence.ok) { this.previous = scene; this.stillReference = scene; return 'ready'; }
         const stats = this.previous ? pixelMotion(scene, this.previous, this.mask) : { fraction: 0, error: 0 };
         const drift = this.stillReference ? pixelMotion(scene, this.stillReference, this.mask) : stats;
         this.previous = scene;
@@ -189,9 +196,24 @@
       const fromCapture = pixelMotion(scene, this.reference, this.mask);
       const missing = this.anchors.filter(anchor => !scene.candidates.some(c =>
         Math.hypot(c.p[0] - anchor.p[0], c.p[1] - anchor.p[1]) < .012 && c.area / anchor.area > .4 && c.area / anchor.area < 2.5)).length;
-      const strong = s => s.fraction > .12 && s.error > 8;
-      // Returning to the captured view after one noisy frame is not a second motion frame.
-      const changed = (missing >= 3 && fromCapture.fraction > .015) || strong(fromCapture);
+      const strong = fromCapture.fraction > .12 && fromCapture.error > 8;
+      const shifted = evidence.ok && evidence.points.some((p, i) =>
+        Math.hypot(p[0] / scene.width - this.anchors[i].p[0], p[1] / scene.height - this.anchors[i].p[1]) > .009);
+      this.lostFrames = evidence.ok ? 0 : this.lostFrames + 1;
+      // A direct swap can preserve every marker position and the final score.
+      // Compare confident answers, not totals, and require repeated observations.
+      const confident = row => row && row.type !== 'review' && (!row.fills || row.fills.every(fill => fill < .12 || fill >= .75));
+      const different = rows && this.answers && (rows.length !== this.answers.length || rows.some((row, i) =>
+        confident(row) && confident(this.answers[i]) && (row.type !== this.answers[i].type || row.answer !== this.answers[i].answer)));
+      const sig = different ? rows.map(row => row.type + row.answer).join('|') : '';
+      this.answerFrames = sig && sig === this.answerSignature ? this.answerFrames + 1 : sig ? 1 : 0;
+      this.answerSignature = sig;
+      const changedAnswers = this.answerFrames >= 3;
+      // Loss of recognition alone can be focus or blur. Require visible panel
+      // change as well before treating four unsuccessful reads as a paper swap.
+      const occluded = !evidence.ok && ((missing >= 3 && fromCapture.fraction > .015) || strong);
+      const covered = evidence.ok && fromCapture.fraction > .3 && fromCapture.error > 20;
+      const changed = shifted || changedAnswers || occluded || covered;
       this.previous = scene;
       if (!changed) {
         if (this.motionSince !== null && now - this.motionSince > Math.max(750, this.maxGapMs)) { this.motionFrames = 0; this.motionSince = null; }
@@ -200,7 +222,7 @@
       // A moving sheet can briefly cross its original position between two changed frames.
       if (this.motionSince === null || now - this.motionSince > Math.max(1000, this.maxGapMs * 2)) { this.motionSince = now; this.motionFrames = 0; }
       this.motionFrames++;
-      if (this.motionFrames < 2 || now - this.motionSince < this.minMotionMs) return 'held';
+      if (!changedAnswers && ((occluded && this.lostFrames < 4) || this.motionFrames < 2 || now - this.motionSince < this.minMotionMs)) return 'held';
       this.phase = 'settling'; this.motionFrames = 0; this.motionSince = null; this.stillReference = scene;
       return 'moved';
     }
