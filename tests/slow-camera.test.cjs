@@ -34,7 +34,7 @@ async function main() {
     const evidence=await page.evaluate(()=>({score:document.getElementById('score').textContent,status:document.getElementById('status').textContent,frames:__frames.map((f,i)=>({ok:f.ok,gap:i?Math.round(f.at-__frames[i-1].at):0}))}));
     console.log(JSON.stringify(evidence));
     assert.ok(evidence.frames.some(frame=>frame.gap>800), 'Exercise the slow-camera frame gap');
-    assert.equal(evidence.score,'10 / 10','Stable frames over 800 ms apart must not reset forever');
+    assert.equal(evidence.score,'10 correct','Stable frames over 800 ms apart must not reset forever');
     await page.locator('#stop').click(); await page.evaluate(()=>clearInterval(__paint));
     await page.evaluate(()=>{
       let n=0;
@@ -45,13 +45,13 @@ async function main() {
       };
     });
     await page.locator('#start').click();
-    await page.waitForFunction(()=>document.getElementById('score').textContent==='9–10 / 10');
-    assert.match(await page.locator('#reviewnote').textContent(),/Check 1 answer/);
+    await page.waitForFunction(()=>document.getElementById('score').textContent==='9 correct');
+    assert.equal(await page.locator('#reviewnote').textContent(),'Check Q1');
     await page.locator('#stop').click(); await page.evaluate(()=>clearInterval(__paint));
     console.log('Borderline marks across valid steady frames finish as review, not an endless wait: passed.');
     await page.evaluate(()=>{window.__cameraRate=1; FrameProcessor.read=__baseRead;});
     await page.locator('#start').click();
-    await page.waitForFunction(()=>document.getElementById('score').textContent==='10 / 10',null,{timeout:8000});
+    await page.waitForFunction(()=>document.getElementById('score').textContent==='10 correct',null,{timeout:8000});
     await page.locator('#stop').click(); await page.evaluate(()=>clearInterval(__paint));
     console.log('A one-frame-per-second camera with fast processing can verify a stationary sheet.');
   } finally { await browser.close(); }

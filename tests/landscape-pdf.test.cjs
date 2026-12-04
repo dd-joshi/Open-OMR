@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.OMR_PLAYWRIGHT || 'playwright-core');
 const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
+const { upload } = require('./browser.test.cjs');
 const url=process.env.OMR_TEST_URL || 'http://127.0.0.1:8000/OMR_Scanner_V1_1.html';
 async function main(){
  const browser=await chromium.launch({headless:true,executablePath:process.env.OMR_CHROMIUM});
@@ -20,7 +21,41 @@ async function main(){
   await page.locator('#scanfullscreen').click();
   await page.waitForFunction(()=>!!document.fullscreenElement);
   assert.equal(await page.locator('#scanworkspace').evaluate(el=>el.classList.contains('scan-fullscreen')),true);
+  const answers = Array.from({length:40}, (_,i) => i <= 12 ? 'ABCD'[i%4] : i <= 28 ? 'ABCD'[(i+1)%4] : '-').join('');
+  await upload(page,40,{kind:'mixed',answers});
+  assert.equal(await page.locator('#score').textContent(),'9 correct');
+  assert.equal(await page.locator('#summary').textContent(),'12 blank · 17 wrong');
+  assert.equal(await page.locator('#reviewnote').textContent(),'Check Q4, Q5');
+  await page.evaluate(async () => {
+   const image=new Image(); image.src=document.getElementById('photo').src; await image.decode();
+   const canvas=document.createElement('canvas'); canvas.width=1200; canvas.height=900;
+   navigator.mediaDevices.getUserMedia=async()=>{
+    const stream=canvas.captureStream(10);
+    window.__fullscreenDraw=setInterval(()=>canvas.getContext('2d').drawImage(image,0,0,1200,900),100);
+    return stream;
+   };
+  });
+  await page.locator('#start').click();
+  await page.waitForFunction(()=>document.getElementById('score').textContent==='9 correct');
+  assert.equal(await page.locator('#pauseauto').isVisible(),true);
+  for (const [width,height] of [[844,390],[1600,720],[667,375],[390,844]]) {
+   await page.setViewportSize({width,height});
+   const positions = await page.evaluate(() => {
+    const rect = id => { const b=document.getElementById(id).getBoundingClientRect(); return {x:b.x,y:b.y,bottom:b.bottom,right:b.right,width:b.width,height:b.height}; };
+    return {view:rect('view'),score:rect('score'),summary:rect('summary'),review:rect('reviewnote'),controls:rect('studentcontrols'),next:rect('next'),key:rect('scankeycontext'),voice:rect('voice'),workspace:rect('scanworkspace'),overflow:document.getElementById('scanworkspace').scrollWidth>innerWidth};
+   });
+   assert.equal(positions.overflow,false,JSON.stringify({width,height,positions}));
+   assert.ok(positions.score.bottom<=positions.summary.y && positions.summary.bottom<=positions.review.y,JSON.stringify({width,height,positions}));
+   assert.ok(positions.controls.y>=positions.review.bottom,JSON.stringify({width,height,positions}));
+   if(width>height) {
+    assert.ok(positions.next.bottom<height && positions.voice.bottom<height,JSON.stringify({width,height,positions}));
+    assert.ok(positions.controls.x>positions.view.x+positions.view.width,JSON.stringify({width,height,positions}));
+   }
+   await page.screenshot({path:path.join(os.tmpdir(),'omr-browser-results',`fullscreen-review-${width}x${height}.png`)});
+  }
+  await page.setViewportSize({width:844,height:390});
   await page.screenshot({path:path.join(os.tmpdir(),'omr-browser-results','landscape-fullscreen.png')});
+  await page.locator('#stop').click(); await page.evaluate(()=>clearInterval(__fullscreenDraw));
   await page.locator('#scanfullscreen').click(); await page.waitForFunction(()=>!document.fullscreenElement);
   await page.locator('#mode-sheet').click();
   assert.equal(await page.locator('#keyheader').isHidden(),true);

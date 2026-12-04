@@ -52,32 +52,12 @@
       <p class="status" id="status" role="status" aria-live="polite">Ready to scan your answer key.</p>
       <details class="scan-diagnostics"><summary>Trouble reading?</summary><p class="muted">Use a sheet downloaded from this app. Keep all five squares and the small code visible, move close enough to see the bubbles clearly, and avoid shadows.</p><p class="muted" id="read-diagnostics">Start the camera to check the image.</p></details>
 
-      <div id="studentcontrols" hidden>
-        <p class="muted" id="scankeycontext"></p>
-        <div class="scan-options">
-          <label class="check-label"><input id="voice" type="checkbox" checked> Read marks aloud</label>
-          <label class="check-label"><input id="continuous" type="checkbox" checked> Auto scan next paper</label>
-        </div>
-        <details class="scan-settings" id="continuoussettings">
-          <summary id="standsummary">Scan settings <span class="subtle" id="standvalue"></span></summary>
-          <div id="continuousoptions" hidden>
-            <label class="setting-label" for="cyclemode">Start next scan<select id="cyclemode"><option value="motion">After the paper moves</option><option value="empty">After the desk is clear</option></select></label>
-            <label class="setting-label" for="settletime">Hold still for<select id="settletime"><option value="300" selected>Quick scan (0.3 seconds)</option><option value="1500">1.5 seconds</option><option value="2000">2 seconds</option><option value="3000">3 seconds</option></select></label>
-            <p class="muted" id="continuoushelp">Change the paper, then hold it still. The marks are read again even if they match the previous paper.</p>
-          </div>
-          <p class="muted" id="standhint" hidden>Pause scanning while writing near the answer grid.</p>
-          <p class="muted" id="manualhelp">Turn on Auto scan next paper for hands-free use. Otherwise, tap Next paper after each result.</p>
-          <button id="calibrate" type="button" disabled hidden>Set empty view</button>
-          <p class="muted" id="wakestatus" hidden></p>
-        </details>
-        <p class="muted" id="voicenote" hidden>Voice is unavailable in this browser. Marks will still appear on screen.</p>
-      </div>
     </section>
 
     <section class="panel key-panel" id="keypanel" aria-labelledby="key-title">
       <div class="panel-heading"><h2 id="key-title">Your answers</h2><span class="tag" id="draftstate">Not saved</span></div>
       <div class="empty-state" id="keyempty">
-        <h3>No answer key yet</h3>
+        <h3>New answer key</h3>
         <p>Scan the teacher’s filled sheet, or enter the answers here.</p>
         <button id="manualkey" type="button">Enter answers</button>
       </div>
@@ -93,18 +73,22 @@
       <div class="empty-state" id="resultempty"><h2>Ready to scan</h2><p>Marks will appear here after each paper.</p></div>
       <div id="resultcontent" hidden>
         <div class="panel-heading"><h2 id="result-title">Latest marks</h2><span class="tag" id="resultstate">Scanned</span></div>
-        <div class="score" id="score" aria-live="polite">—</div>
+        <div class="score-line"><div class="score" id="score" aria-live="polite">—</div><span id="scoretotal" class="score-total"></span></div>
         <p class="summary" id="summary">No paper scanned</p>
         <p class="review-note" id="reviewnote" hidden></p>
         <div class="result-actions">
-          <button class="primary full" id="pauseauto" type="button" aria-pressed="false" hidden>Pause scanning</button>
-          <div class="result-secondary"><button class="primary" id="next" type="button" disabled>Next paper</button><button class="text-button" id="repeat" type="button" disabled>Read marks again</button></div>
+          <div class="scan-action-buttons"><button class="primary" id="pauseauto" type="button" aria-label="Pause scanning" aria-pressed="false" hidden>Pause</button><button id="next" type="button" disabled>Next paper</button><button class="text-button" id="repeat" type="button" aria-label="Read marks again" title="Read marks again" disabled>↻</button></div>
         </div>
-        <p class="muted result-hint" id="resulthint">Place the next paper, then tap Next paper.</p>
         <details class="answer-breakdown" id="answerbreakdown"><summary>View answers</summary>
           <div class="legend"><span class="correct">Correct</span><span class="wrong">Wrong / multiple</span><span class="review">Check</span></div>
           <div class="answer-details" id="answers"></div>
         </details>
+      </div>
+      <div id="studentcontrols" hidden>
+        <p class="muted" id="scankeycontext"></p>
+        <label class="check-label"><input id="voice" type="checkbox" checked> Read marks aloud</label>
+        <p class="muted" id="wakestatus" hidden></p>
+        <p class="muted" id="voicenote" hidden>Voice is unavailable in this browser. Marks will still appear on screen.</p>
       </div>
     </section>
   </div>

@@ -108,23 +108,15 @@ body.scan-workspace-active main { max-width: 1240px; }
 .camera-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 #scanfullscreen { margin-left: auto; }
 #landscape-hint { display: none; grid-column: 1/-1; margin: 0; padding: 11px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-alt); color: var(--muted); font-size: 13px; line-height: 1.5; }
-#scankeycontext { margin-top: 12px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+#studentcontrols { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); }
+#scankeycontext { font-size: 12px; line-height: 1.5; color: var(--muted); }
 .file-button { display: inline-flex; align-items: center; justify-content: center; position: relative; font-size: 14px; font-weight: 500; line-height: 1.4; cursor: pointer; }
 .status { min-height: 21px; font-size: 13px; line-height: 1.55; color: var(--muted); margin-top: 12px; }
 .status[data-state=good] { color: var(--success); }
 .status[data-state=bad] { color: var(--danger); }
-.scan-options { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--line); }
 .check-label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; cursor: pointer; }
 input[type=checkbox] { width: 18px; height: 18px; margin: 0; flex-shrink: 0; accent-color: var(--accent); }
-.scan-settings { border-top: 1px solid var(--line); margin-top: 4px; }
-.scan-settings summary { min-height: 44px; align-content: center; padding: 6px 0; font-size: 13px; color: var(--muted); cursor: pointer; }
-.scan-settings summary .subtle { margin-left: 5px; }
 summary::marker { color: var(--faint); font-size: 10px; }
-#continuousoptions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
-.setting-label { display: flex; flex-direction: column; min-width: 0; gap: 6px; font-size: 13px; color: var(--muted); margin: 8px 0 12px; }
-.setting-label select { width: 100%; min-width: 0; padding-left: 10px; padding-right: 7px; }
-#continuoushelp { grid-column: 1/-1; margin-bottom: 10px; }
-.scan-settings > .muted { margin: 3px 0 10px; }
 #voicenote { margin-top: 10px; }
 .scan-diagnostics { margin-top: 4px; }
 .scan-diagnostics summary { min-height: 44px; align-content: center; padding: 6px 0; font-size: 13px; color: var(--muted); cursor: pointer; }
@@ -144,15 +136,18 @@ summary::marker { color: var(--faint); font-size: 10px; }
 .key-actions { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 
 /* Marks take priority. Details remain folded until requested. */
-.score { font-size: clamp(44px, 6vw, 68px); line-height: 1.15; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.045em; text-align: center; margin: 18px 0 8px; color: var(--ink); }
-.summary { font-size: 13px; line-height: 1.65; color: var(--muted); text-align: center; margin-bottom: 18px; }
-.review-note { background: var(--warning-tint); border: 1px solid var(--warning-line); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--warning); margin-bottom: 16px; }
+.score-line { display: flex; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 18px 0 8px; }
+.score { font-size: clamp(28px, 3.5vw, 44px); line-height: 1.15; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.035em; color: var(--ink); }
+.score-total { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.summary { font-size: 14px; line-height: 1.5; color: var(--muted); text-align: center; margin-bottom: 10px; }
+.review-note { background: var(--warning-tint); border: 1px solid var(--warning-line); border-radius: 6px; padding: 8px 10px; font-size: 13px; line-height: 1.5; color: var(--warning); text-align: center; margin-bottom: 12px; max-height: 100px; overflow-y: auto; }
+.tag[data-state=review] { color: var(--warning); background: var(--warning-tint); }
+.tag[data-state=good] { color: var(--success); background: var(--success-tint); }
 .result-actions { display: flex; flex-direction: column; gap: 8px; }
-.result-secondary { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.result-secondary #next { flex: 1 1 120px; }
-.result-secondary #repeat { flex: 1 1 120px; }
-#pauseauto:not([hidden]) + .result-secondary #next { color: var(--ink); background: var(--surface); border-color: var(--control-line); }
-.result-hint { margin: 14px 0 4px; }
+.scan-action-buttons { display: flex; gap: 8px; }
+.scan-action-buttons > button { flex: 1; min-width: 0; }
+.scan-action-buttons #next { flex-grow: 1.35; }
+.scan-action-buttons #repeat { flex: 0 0 44px; padding: 6px; font-size: 22px; }
 .answer-breakdown { border-top: 1px solid var(--line); margin-top: 16px; }
 .answer-breakdown summary { min-height: 44px; align-content: center; padding: 7px 0; font-size: 13px; color: var(--muted); cursor: pointer; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px; font-size: 10px; margin: 4px 0 12px; }
@@ -209,9 +204,9 @@ footer { padding: 16px 0 4px; font-size: 11px; color: var(--muted); }
   .hint { padding: 18px; gap: 6px; }
   .camera-controls > button, .camera-controls > .file-button { flex: 1 1 auto; }
   #scanfullscreen { margin-left: 0; }
-  .scan-options { gap: 0 12px; }
   .empty-state { min-height: 170px; padding: 22px 14px; }
-  .score { font-size: clamp(42px, 12vw, 62px); margin-top: 14px; }
+  .score-line { margin-top: 14px; }
+  .score { font-size: clamp(28px, 8vw, 40px); }
   .download-panel { grid-template-columns: 1fr; gap: 24px; }
   .download-copy > p:not(.muted) { max-width: none; margin-bottom: 18px; }
   .download-copy > .primary { width: 100%; }
@@ -220,19 +215,12 @@ footer { padding: 16px 0 4px; font-size: 11px; color: var(--muted); }
   .instructions { margin-top: 16px; }
 }
 
-@media (max-width: 480px) {
-  #continuousoptions { grid-template-columns: 1fr; gap: 0; }
-  .setting-label { margin-bottom: 10px; }
-  .scan-settings summary .subtle { margin-left: 3px; }
-}
-
 @media (max-width: 360px) {
   main { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
   .panel { padding: 14px; }
   .mode-tabs button { font-size: 13px; }
   .keygrid { gap: 10px 7px; }
   .answer-details { gap: 5px; }
-  .result-secondary { gap: 4px; }
 }
 
 @media (max-width: 900px) and (orientation: portrait) {
@@ -254,23 +242,22 @@ footer { padding: 16px 0 4px; font-size: 11px; color: var(--muted); }
   .scan-workspace-active .view { max-height: min(58svh, 360px); }
   .scan-workspace-active .camera-controls { gap: 6px; margin-top: 10px; }
   .scan-workspace-active .camera-controls > button, .scan-workspace-active .camera-controls > .file-button { padding-left: 10px; padding-right: 10px; font-size: 13px; }
-  .scan-workspace-active .score { font-size: clamp(34px, 5.2vw, 54px); margin: 10px 0 6px; }
+  .scan-workspace-active .score { font-size: clamp(26px, 3.3vw, 36px); }
+  .scan-workspace-active .score-line { margin: 10px 0 6px; }
   .scan-workspace-active .summary { font-size: 12px; line-height: 1.45; margin-bottom: 12px; }
   .scan-workspace-active .result-panel, .scan-workspace-active .key-panel { position: sticky; top: 58px; max-height: calc(100dvh - 72px); overflow-y: auto; }
   .scan-workspace-active .empty-state { min-height: 140px; padding: 14px 6px; }
-  .scan-workspace-active .result-secondary { display: grid; grid-template-columns: 1fr; }
-  .scan-workspace-active .result-secondary > button { width: 100%; }
   .scan-workspace-active .keygrid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 6px; }
   .scan-workspace-active .answer-details { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
-/* Native fullscreen is a focused stand workstation, not a rotated page. */
+/* Fullscreen keeps the camera and the result in separate flowing columns. */
 #scanworkspace.scan-fullscreen {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 27vw);
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 27vw);
   gap: 12px;
-  align-items: start;
+  align-items: stretch;
   width: 100%;
   height: 100dvh;
   max-width: none;
@@ -285,31 +272,27 @@ footer { padding: 16px 0 4px; font-size: 11px; color: var(--muted); }
 .scan-fullscreen .camera-controls { flex-shrink: 0; gap: 6px; margin-top: 10px; }
 .scan-fullscreen .camera-controls > button, .scan-fullscreen .camera-controls > .file-button { flex: 1 1 auto; padding-left: 10px; padding-right: 10px; font-size: 13px; }
 .scan-fullscreen .status { flex-shrink: 0; margin-top: 8px; font-size: 12px; line-height: 1.4; }
-.scan-fullscreen #studentcontrols { position: absolute; bottom: max(12px, env(safe-area-inset-bottom)); right: max(12px, env(safe-area-inset-right)); width: calc(27vw - 2px); min-width: 220px; max-height: 150px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 10px; }
-.scan-fullscreen #scankeycontext { margin-top: 0; font-size: 12px; }
-.scan-fullscreen .scan-options { display: grid; grid-template-columns: 1fr; gap: 0; margin-top: 4px; padding-top: 2px; border-top: 0; }
-.scan-fullscreen .scan-settings { margin-top: 2px; }
+.scan-fullscreen #studentcontrols { margin-top: auto; padding-top: 8px; }
+.scan-fullscreen #scankeycontext { font-size: 11px; line-height: 1.4; }
+.scan-fullscreen #studentcontrols .check-label { font-size: 12px; }
+.scan-fullscreen #wakestatus { font-size: 11px; line-height: 1.4; }
 .scan-fullscreen .key-panel, .scan-fullscreen .result-panel { position: static; top: auto; padding: 12px; overflow-y: auto; }
 .scan-fullscreen .key-panel { height: 100%; max-height: 100%; }
-.scan-fullscreen .result-panel { max-height: calc(100dvh - 186px); }
+.scan-fullscreen .result-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; max-height: none; }
 .scan-fullscreen .panel-heading { margin-bottom: 8px; }
 .scan-fullscreen .panel-heading h2 { font-size: 14px; }
-.scan-fullscreen .score { font-size: clamp(28px, 4vw, 48px); margin: 8px 0 6px; }
-.scan-fullscreen .summary { font-size: 12px; line-height: 1.4; margin-bottom: 10px; }
-.scan-fullscreen .result-secondary { display: grid; grid-template-columns: 1fr; }
-.scan-fullscreen .result-secondary > button { width: 100%; }
+.scan-fullscreen .score { font-size: clamp(26px, 3.3vw, 40px); }
+.scan-fullscreen .score-line { margin: 8px 0 6px; }
+.scan-fullscreen .summary { font-size: 13px; line-height: 1.4; margin-bottom: 8px; }
+.scan-fullscreen .result-actions { gap: 0; }
+.scan-fullscreen .scan-action-buttons { gap: 6px; }
+.scan-fullscreen .scan-action-buttons > button { padding: 8px 6px; font-size: 13px; }
 .scan-fullscreen .empty-state { min-height: 140px; padding: 16px 6px; }
-.scan-fullscreen #continuousoptions { grid-template-columns: 1fr; }
 .scan-fullscreen .scan-diagnostics { display: none; }
 .scan-fullscreen #resultcontent { display: flex; flex-direction: column; }
-.scan-fullscreen #resultcontent > .panel-heading { order: 0; }
 .scan-fullscreen #result-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.scan-fullscreen .score { order: 1; }
-.scan-fullscreen .summary { order: 2; }
-.scan-fullscreen .result-actions { order: 3; }
-.scan-fullscreen .review-note { order: 4; margin-top: 12px; margin-bottom: 0; }
-.scan-fullscreen .result-hint { order: 5; }
-.scan-fullscreen .answer-breakdown { order: 6; }
+.scan-fullscreen .review-note { margin: 0 0 10px; max-height: 72px; }
+.scan-fullscreen .answer-breakdown { margin-top: 0; }
 .scan-fullscreen .answer-details { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 @media (max-width: 1100px) {
@@ -325,10 +308,8 @@ footer { padding: 16px 0 4px; font-size: 11px; color: var(--muted); }
   .scan-fullscreen #landscape-hint { margin-bottom: 12px; }
   .scan-fullscreen #scanner { display: block; height: auto; }
   .scan-fullscreen .view { min-height: 0; max-height: none; aspect-ratio: 16/9; }
-  .scan-fullscreen #studentcontrols { position: static; width: auto; min-width: 0; max-height: none; padding: 0; margin-top: 12px; border: 0; }
-  .scan-fullscreen .scan-options { display: flex; flex-wrap: wrap; gap: 0 14px; border-top: 1px solid var(--line); padding-top: 6px; }
+  .scan-fullscreen #studentcontrols { margin-top: 12px; padding-top: 12px; }
   .scan-fullscreen .key-panel, .scan-fullscreen .result-panel { position: static; height: auto; max-height: none; margin-top: 12px; }
-  .scan-fullscreen .result-secondary { display: flex; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

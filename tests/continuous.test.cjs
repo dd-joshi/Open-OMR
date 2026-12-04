@@ -1,7 +1,6 @@
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.OMR_PLAYWRIGHT || 'playwright-core');
 const { fixture } = require('./browser.test.cjs');
-const path = require('node:path'), os = require('node:os');
 const url = process.env.OMR_TEST_URL || 'http://127.0.0.1:8000/OMR_Scanner_V1_1.html';
 
 async function main() {
@@ -34,9 +33,14 @@ async function main() {
     const page = await context.newPage(), errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(url); await page.locator('#sheetpreview canvas').waitFor({ state: 'attached' });
-    assert.equal(await page.locator('#continuous').isChecked(), true);
-    assert.equal(await page.locator('#cyclemode').inputValue(), 'motion');
-    assert.equal(await page.locator('#settletime').inputValue(), '300');
+    assert.equal(await page.locator('#mode-key').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('#keyempty').isVisible(), true);
+    assert.equal(await page.locator('#keyeditor').isHidden(), true);
+    assert.deepEqual(await page.locator('#keygrid select').evaluateAll(selects => selects.map(select => select.value)), Array(10).fill(''));
+    assert.equal(await page.locator('#continuous, #cyclemode, #settletime, #calibrate').count(), 0);
+    assert.equal(await page.locator('#mode-student').isEnabled(), true);
+    await page.locator('#mode-student').click();
+    console.log('Saved key remains available for grading; startup shows a fresh, empty answer-key draft: passed');
     const images = {};
     for (const [name, count, options] of [['paper',10,{angle:37}], ['wrongCount',11,{}], ['review',10,{kind:'mixed'}], ['blank',10,{kind:'blank'}], ['sevenA',10,{answers:'BCDDABCDAB'}], ['sevenB',10,{answers:'ABCDABCABC'}]]) {
       images[name] = (await fixture(page, count, options)).buffer.toString('base64');
@@ -45,8 +49,9 @@ async function main() {
       window.__images = {};
       for (const [name, data] of Object.entries(encoded)) { const img = new Image(); img.src = 'data:image/png;base64,' + data; await img.decode(); __images[name] = img; }
       const canvas = document.createElement('canvas'); canvas.width = 1200; canvas.height = 900;
-      window.__cameraCanvas = canvas; window.__scene = 'paper';
+      window.__cameraCanvas = canvas; window.__scene = 'paper'; window.__drawTick = 0;
       const draw = () => {
+        window.__drawTick++;
         const ctx = canvas.getContext('2d'); ctx.fillStyle = '#203044'; ctx.fillRect(0,0,1200,900);
         ctx.fillStyle = '#29394D';
         for (let x = 0; x < 1200; x += 80) ctx.fillRect(x,0,6,900);
@@ -59,7 +64,9 @@ async function main() {
         if (['outside','moving','exposure','stacking'].includes(window.__scene)) {
           const img = __images[window.__scene === 'moving' ? (window.__movingImage || 'paper') : 'paper'];
           const scale = Math.min(1200 / img.width, 900 / img.height);
-          const dx = window.__scene === 'moving' ? 65 + Math.sin(performance.now() / 137) * 25 : 0;
+          // Change geometry on every camera frame, including across the fast
+          // 300 ms hold. A sine-wave pause at its peak would not test motion.
+          const dx = window.__scene === 'moving' ? 50 + (window.__drawTick % 2 ? 35 : -35) : 0;
           ctx.drawImage(img, (1200 - img.width * scale) / 2 + dx, (900 - img.height * scale) / 2, img.width * scale, img.height * scale);
           if (window.__scene === 'outside') { ctx.fillStyle = '#bd8b6b'; ctx.fillRect(0,0,65,45); }
           if (window.__scene === 'exposure') { ctx.fillStyle = '#ffffff0c'; ctx.fillRect(0,0,1200,900); }
@@ -94,188 +101,156 @@ async function main() {
       return elapsed;
     }
 
-    // Default stand mode must read without changing any options or pressing Next.
+    async function expectScore(correct, total, blank = 0, wrong = 0) {
+      assert.equal(await page.locator('#score').textContent(), `${correct} correct`);
+      assert.equal(await page.locator('#scoretotal').textContent(), `of ${total}`);
+      assert.equal(await page.locator('#summary').textContent(), `${blank} blank · ${wrong} wrong`);
+    }
+    async function stopCamera() {
+      await page.locator('#stop').click();
+      await page.evaluate(() => clearInterval(__timer));
+      assert.equal(await page.evaluate(() => __stream.getTracks().every(track => track.readyState === 'ended')), true);
+      assert.equal(await page.evaluate(() => __locks.every(lock => lock.released)), true);
+    }
+    async function swapWithVisibleChange(name, expected) {
+      // Four failed reads plus sustained pixel change distinguish removal from
+      // one noisy/blurred frame. The identical answers can then be read again.
+      await setScene('hand'); await page.waitForTimeout(1200);
+      assert.equal(await spoken(), expected - 1, 'A covered or missing sheet must not be graded.');
+      assert.equal(await page.locator('#overlay').isHidden(), true, 'An invalid current view must not retain the approved outline.');
+      await setScene(name); await expectNextRead(expected);
+      assert.equal(await page.locator('#overlay').getAttribute('data-state'), 'approved');
+    }
+
+    // Student scanning is automatic, with no setup choices or empty-desk step.
     const initialStarted = Date.now();
     await page.locator('#start').click();
     await expectNextRead(1, 2600);
-    assert.equal(await page.locator('#score').textContent(), '10 / 10');
+    await expectScore(10, 10);
     assert.equal(await page.locator('#scanner').getAttribute('data-cycle-phase'), 'held');
+    assert.equal(await page.evaluate(() => __spoken[0]), '10');
     await page.waitForTimeout(1400); assert.equal(await spoken(), 1);
-    console.log(`Default motion auto scan reads the first paper without setup (${Date.now()-initialStarted-1400} ms); untouched paper stays silent: passed`);
+    assert.equal(await page.locator('#overlay').getAttribute('data-state'), 'approved');
+    assert.equal(await page.locator('#overlay').isVisible(), true);
+    console.log(`Automatic first read (${Date.now()-initialStarted-1400} ms), short result wording, and untouched-paper silence: passed`);
 
-    // First align the paper, then swap only its answer vector at the exact same position.
-    await setScene('sevenA'); await expectNextRead(2);
-    assert.equal(await page.locator('#score').textContent(), '7 / 10');
-    const identicalPositionStarted = Date.now();
-    await setScene('sevenB'); await expectNextRead(3);
-    assert.equal(await page.locator('#score').textContent(), '7 / 10');
+    // These papers have identical geometry and different answer vectors, but
+    // exactly the same score. A final-score deduplication would miss the swap.
+    await setScene('sevenA'); await expectNextRead(2); await expectScore(7, 10, 0, 3);
+    await setScene('sevenB'); await expectNextRead(3); await expectScore(7, 10, 0, 3);
     assert.deepEqual(await page.evaluate(() => __spoken.slice(1,3)), ['7','7']);
-    assert.ok(Date.now()-identicalPositionStarted < 2500);
     await page.waitForTimeout(1300); assert.equal(await spoken(), 3);
-    console.log('Instantaneous same-position different answer vectors with equal marks each announce once: passed');
+    console.log('Same-position answer changes with equal scores each announce once: passed');
 
-    // Actual visible change still allows a fresh read of pixel-identical answers.
-    await setScene('hand'); await page.waitForTimeout(1200); assert.equal(await spoken(), 3);
-    await setScene('sevenB'); await expectNextRead(4);
+    await swapWithVisibleChange('sevenB', 4);
     assert.equal(await page.evaluate(() => __spoken[3]), '7');
-    // Some mobile speech engines stop speaking without delivering their end event.
+
+    // Native speech may go idle without firing onend. It must not block the
+    // following aligned paper forever; true long speech is tested below.
     await page.evaluate(() => { window.__dropSpeechEnd = true; });
     await page.locator('#next').click(); await expectNextRead(5);
     await page.waitForFunction(() => !speechSynthesis.speaking);
     await page.evaluate(() => { window.__dropSpeechEnd = false; });
     await setScene('sevenA'); await expectNextRead(6, 3000);
     assert.equal(await page.evaluate(() => __spoken[5]), '7');
-    console.log('Idle speech engine with missing end callback recovers for the next aligned paper: passed');
-    const streamTrackId = await page.evaluate(() => __stream.getVideoTracks()[0].id);
-    await page.locator('#continuous').uncheck();
-    assert.equal(await page.locator('#stop').isVisible(), true);
-    assert.equal(await page.evaluate(() => __stream.getVideoTracks()[0].readyState), 'live');
-    await page.waitForTimeout(650); assert.equal(await spoken(), 6);
+    console.log('A dropped speech-end callback recovers when the voice engine is idle: passed');
+
     const manualStarted = Date.now();
     await page.locator('#next').click(); await expectNextRead(7, 1800);
-    assert.equal(await page.locator('#score').textContent(), '7 / 10');
-    console.log(`Visible change with identical paper and manual Next fast read (${Date.now()-manualStarted} ms): passed`);
-    await page.locator('#continuous').check();
-    if (!await page.locator('#continuoussettings').evaluate(el => el.open)) await page.locator('#standsummary').click();
-    await page.locator('#settletime').selectOption('1500');
-    assert.equal(await page.locator('#stop').isVisible(), true);
-    assert.equal(await page.evaluate(() => __stream.getVideoTracks()[0].id), streamTrackId);
-    assert.equal(await page.evaluate(() => __stream.getVideoTracks()[0].readyState), 'live');
+    await expectScore(7, 10, 0, 3);
     await page.waitForTimeout(650); assert.equal(await spoken(), 7);
-    console.log('Hot auto/manual and hold-time changes keep the same live camera and do not reread the held paper: passed');
-    await page.locator('#stop').click(); await page.evaluate(() => { clearInterval(__timer); window.__spoken=[]; window.__scene='paper'; });
+    console.log(`Manual Next reads the held paper promptly (${Date.now()-manualStarted-650} ms) and only once: passed`);
+    await stopCamera();
     if (process.env.OMR_TEST_QUICK_ONLY === '1') {
-      assert.equal(await page.evaluate(() => __stream.getTracks().every(track => track.readyState === 'ended')), true);
-      assert.equal(await page.evaluate(() => __locks.every(lock => lock.released)), true);
       assert.deepEqual(errors, []);
-      console.log('Focused default fast-cycle regression and resource cleanup: passed');
+      console.log('Focused automatic-cycle regressions and resource cleanup: passed');
       return;
     }
 
-    // Keep the previous longer-hold regression coverage explicit, rather than
-    // making its two-second timing assertions depend on today's faster default.
-    await page.locator('#continuous').check();
-    if (!await page.locator('#continuoussettings').evaluate(el => el.open)) await page.locator('#standsummary').click();
-    await page.locator('#settletime').selectOption('2000');
-    if (process.env.OMR_TEST_MOTION_ONLY !== '1') {
-    await page.locator('#cyclemode').selectOption('empty'); await page.locator('#start').click();
-    await waitPhase('setup'); await page.waitForTimeout(1300); assert.equal(await spoken(), 0);
-    await page.locator('#calibrate').click();
-    await page.waitForFunction(() => document.getElementById('status').textContent.includes('Remove the paper before'));
-    assert.equal(await spoken(), 0);
-    await setScene('light');
-    await page.waitForFunction(() => document.getElementById('status').textContent.includes('Use a darker desk'));
-    await setScene('desk'); await waitPhase('ready');
-    assert.equal(await spoken(), 0);
-    console.log('No capture during setup, sheet-in-calibration and light-desk rejection: passed');
-
-    await setScene('paper'); await waitPhase('held');
-    assert.equal(await spoken(), 1);
-    assert.equal(await page.locator('#score').textContent(), '10 / 10');
-    assert.equal(await page.evaluate(() => __spoken[0]), '10');
-    await page.waitForTimeout(1500); assert.equal(await spoken(), 1);
-    for (const scene of ['hand','partial','changedDesk']) { await setScene(scene); await page.waitForTimeout(1600); assert.equal(await spoken(), 1); assert.equal(await page.locator('#scanner').getAttribute('data-cycle-phase'), 'held'); }
-    await setScene('desk'); await page.waitForTimeout(400); await setScene('paper'); await page.waitForTimeout(1400);
-    assert.equal(await spoken(), 1); assert.equal(await page.locator('#scanner').getAttribute('data-cycle-phase'), 'held');
-    console.log('Writing hold, hand, partially covered sheet, changed background and brief gaps do not reannounce: passed');
-
-    await setScene('desk'); await waitPhase('ready'); await setScene('paper'); await waitPhase('held');
-    assert.equal(await spoken(), 2);
-    assert.equal(await page.evaluate(() => __spoken[1]), '10');
-    // A direct paper replacement without a clear gap must stay locked.
-    await setScene('review'); await page.waitForTimeout(1600); assert.equal(await spoken(), 2);
-    await setScene('desk'); await waitPhase('ready'); await setScene('wrongCount');
-    await page.waitForFunction(() => document.getElementById('status').textContent.includes('paper has 11 questions'));
-    assert.equal(await spoken(), 2);
-    await setScene('review'); await waitPhase('held'); assert.equal(await spoken(), 3);
-    assert.match(await page.evaluate(() => __spoken[2]), /Review needed/);
-    assert.equal(await page.locator('#score').textContent(), '6–7 / 10');
-    console.log('Identical next sheet/score is announced again, direct swap stays locked, count mismatch is blocked, uncertain marks request review: passed');
-
-    // The next paper waits for the previous utterance to finish.
-    await setScene('desk'); await waitPhase('ready');
-    await page.evaluate(() => { window.__speechDelay = 6000; });
-    await setScene('blank'); await waitPhase('held'); assert.equal(await spoken(), 4);
-    assert.equal(await page.locator('#score').textContent(), '0 / 10');
-    await setScene('desk'); await waitPhase('ready'); await setScene('blank');
-    await page.waitForTimeout(1500); assert.equal(await spoken(), 4);
-    await page.waitForFunction(() => window.__spoken.length === 5);
-    assert.equal(await page.evaluate(() => __spoken[4]), '0');
-    console.log('Repeated zero score and speech completion gate: passed');
-    await page.screenshot({ path: path.join(os.tmpdir(), 'omr-browser-results', 'continuous-result.png') });
-    await page.locator('#stop').click();
-    assert.equal(await page.evaluate(() => __stream.getTracks().every(track => track.readyState === 'ended')), true);
-    assert.equal(await page.evaluate(() => __locks.every(lock => lock.released)), true);
-    await page.evaluate(() => clearInterval(__timer));
-    }
-    // Motion mode: no baseline, dark desk or empty gap is required.
-    if (!await page.locator('#continuoussettings').evaluate(el => el.open)) await page.locator('#standsummary').click();
-    await page.locator('#cyclemode').selectOption('motion');
     await page.evaluate(() => { window.__speechDelay = 50; window.__spoken = []; window.__scene = 'paper'; });
-    await page.locator('#start').click();
-    await waitPhase('held'); assert.equal(await spoken(), 1);
-    assert.equal(await page.locator('#calibrate').isHidden(), true);
-    for (const name of ['paper', 'outside', 'exposure', 'paper']) { await setScene(name); await page.waitForTimeout(1200); assert.equal(await spoken(), 1); }
-    console.log('Motion mode starts without calibration; stationary paper, activity outside the grid and small exposure changes remain locked: passed');
-
-    await setScene('moving'); await page.waitForTimeout(2800); assert.equal(await spoken(), 1);
-    const settledAt = Date.now(); await setScene('paper');
-    await page.waitForFunction(() => __spoken.length === 2);
-    assert.equal(Date.now() - settledAt >= 1900, true);
-    assert.equal(await page.evaluate(() => __spoken[1]), '10');
-    console.log('Visible movement → 2-second steady view → same answers and same score spoken again: passed');
-
-    await setScene('stacking'); await page.waitForTimeout(1800); await setScene('paper');
-    await page.waitForFunction(() => __spoken.length === 3);
-    assert.equal(await page.locator('#score').textContent(), '10 / 10');
-    console.log('Overlapping sheet swap with old markers still visible triggers a fresh read: passed');
-
-    async function swapTo(name, expected) {
-      await page.evaluate(name => { window.__movingImage = name; window.__scene = 'moving'; }, name);
-      await page.waitForTimeout(1000); await setScene(name);
-      try { await page.waitForFunction(expected => __spoken.length === expected, expected); }
-      catch (error) { console.error(await page.evaluate(() => ({ phase: document.getElementById('scanner').dataset.cyclePhase, status: document.getElementById('status').textContent, spoken: __spoken }))); throw error; }
+    await page.locator('#start').click(); await expectNextRead(1, 2600);
+    for (const name of ['paper', 'outside', 'exposure', 'paper']) {
+      await setScene(name); await page.waitForTimeout(1200); assert.equal(await spoken(), 1);
+      assert.equal(await page.locator('#overlay').getAttribute('data-state'), 'approved', 'The accepted paper stays green on subsequent live frames.');
     }
-    await swapTo('sevenA', 4); assert.equal(await page.locator('#score').textContent(), '7 / 10');
-    await swapTo('sevenB', 5); assert.equal(await page.locator('#score').textContent(), '7 / 10');
-    assert.equal(await page.evaluate(() => __spoken[4]), '7');
-    await swapTo('blank', 6); assert.equal(await page.locator('#score').textContent(), '0 / 10');
-    await swapTo('blank', 7); assert.equal(await page.locator('#score').textContent(), '0 / 10');
-    console.log('Different responses with equal scores, and repeated zero scores, each announce once: passed');
+    console.log('Stationary paper, movement outside the grid, and small exposure changes stay silent: passed');
+
+    await setScene('moving'); await page.waitForTimeout(1800);
+    assert.equal(await spoken(), 1, 'Sustained marker movement must never pass the 300 ms steady hold.');
+    await setScene('paper'); await expectNextRead(2);
+    assert.equal(await page.evaluate(() => __spoken[1]), '10');
+    console.log('Sustained real motion is rejected; a steady view of the same paper is read again: passed');
+
+    await setScene('stacking'); await page.waitForTimeout(1800);
+    await setScene('paper'); await expectNextRead(3);
+    await expectScore(10, 10);
+    console.log('An overlapping sheet change with old markers still visible rearms scanning: passed');
+
+    await setScene('sevenA'); await expectNextRead(4); await expectScore(7, 10, 0, 3);
+    await setScene('sevenB'); await expectNextRead(5); await expectScore(7, 10, 0, 3);
+    await setScene('blank'); await expectNextRead(6); await expectScore(0, 10, 10, 0);
+    await swapWithVisibleChange('blank', 7); await expectScore(0, 10, 10, 0);
+    assert.deepEqual(await page.evaluate(() => __spoken.slice(5,7)), ['0','0']);
+    console.log('Repeated equal scores, including zero, are announced for each verified paper change: passed');
 
     await page.locator('#pauseauto').click(); await waitPhase('paused');
+    assert.equal(await page.locator('#pauseauto').getAttribute('aria-pressed'), 'true');
     await page.evaluate(() => { window.__movingImage = 'paper'; window.__scene = 'moving'; });
-    await page.waitForTimeout(1600); await setScene('paper'); await page.waitForTimeout(2300);
+    await page.waitForTimeout(1600); await setScene('paper'); await page.waitForTimeout(1300);
     assert.equal(await spoken(), 7);
-    await page.locator('#pauseauto').click(); await page.waitForTimeout(2300); assert.equal(await spoken(), 7);
-    await page.locator('#next').click(); await page.waitForFunction(() => __spoken.length === 8);
-    console.log('Pause ignores writing/handling; resume does not count unseen motion; manual Next remains available: passed');
+    await page.locator('#pauseauto').click(); await page.waitForTimeout(1300);
+    assert.equal(await spoken(), 7, 'Resume must not infer a paper change that happened while paused.');
+    await page.locator('#next').click(); await expectNextRead(8, 1800); await expectScore(10, 10);
+    console.log('Pause ignores handling, Resume retains the lock, and Next paper permits a deliberate reread: passed');
 
     await page.evaluate(() => { window.__movingImage = 'wrongCount'; window.__scene = 'moving'; });
     await page.waitForTimeout(1000); await setScene('wrongCount');
     await page.waitForFunction(() => document.getElementById('status').textContent.includes('paper has 11 questions'));
     assert.equal(await spoken(), 8);
-    await setScene('review'); await page.waitForFunction(() => __spoken.length === 9);
-    assert.match(await page.evaluate(() => __spoken[8]), /Review needed/);
-    assert.equal(await page.locator('#score').textContent(), '6–7 / 10');
-    console.log('Motion never bypasses count validation or uncertain-mark review: passed');
-    await page.screenshot({ path: path.join(os.tmpdir(), 'omr-browser-results', 'motion-result.png') });
-    await page.locator('#stop').click(); await page.evaluate(() => clearInterval(__timer));
+    assert.match(await page.locator('#status').textContent(), /answer key has 10/);
+    await setScene('review'); await expectNextRead(9);
+    await expectScore(6, 10, 1, 1);
+    assert.equal(await page.locator('#reviewnote').textContent(), 'Check Q4, Q5');
+    assert.equal(await page.locator('#answerbreakdown').evaluate(el => el.open), false);
+    assert.equal(await page.evaluate(() => __spoken[8]), 'Review needed. 6 confirmed marks.');
+    assert.equal(await page.locator('#resultstate').getAttribute('data-state'), 'review');
+    console.log('Question-count mismatches stay ungraded; faint and multiple answers show concise review guidance without opening details: passed');
+
+    await page.evaluate(() => { window.__speechDelay = 6000; });
+    await setScene('blank'); await expectNextRead(10); await expectScore(0, 10, 10, 0);
+    assert.equal(await page.evaluate(() => speechSynthesis.speaking), true);
+    await page.evaluate(() => { window.__speechDelay = 50; });
+    await setScene('hand'); await page.waitForTimeout(1200); await setScene('paper');
+    await page.waitForTimeout(1500);
+    assert.equal(await spoken(), 10, 'The next paper must wait while the previous mark is still being spoken.');
+    assert.equal(await page.evaluate(() => speechSynthesis.speaking), true);
+    await expectNextRead(11, 6000); await expectScore(10, 10);
+    assert.equal(await page.evaluate(() => __spoken[10]), '10');
+    console.log('Real six-second speech gates the next paper, then scanning resumes automatically: passed');
+    await stopCamera();
+
     for (const count of [1,40]) {
-      await page.locator('#mode-key').click(); await page.locator('#keycount').fill(String(count));
-      await page.locator('#keygrid select').evaluateAll(selects => selects.forEach((select,i) => { select.value = 'ABCD'[i%4]; select.dispatchEvent(new Event('change')); }));
+      await page.locator('#mode-key').click();
+      if (await page.locator('#keyeditor').isHidden()) await page.locator('#manualkey').click();
+      await page.locator('#keycount').fill(String(count));
+      await page.locator('#keygrid select').evaluateAll(selects => selects.forEach((select,i) => {
+        select.value = 'ABCD'[i%4]; select.dispatchEvent(new Event('change'));
+      }));
       await page.locator('#savekey').click();
+      assert.equal(await page.locator('#mode-student').getAttribute('aria-pressed'), 'true');
       const data = (await fixture(page,count,{angle:count===1?0:143})).buffer.toString('base64');
-      await page.evaluate(async data => { const img = new Image(); img.src='data:image/png;base64,'+data; await img.decode(); __images.extreme=img; window.__spoken=[]; window.__scene='extreme'; window.__movingImage='extreme'; }, data);
-      await page.locator('#start').click(); await page.waitForFunction(() => __spoken.length === 1);
-      assert.equal(await page.locator('#score').textContent(), `${count} / ${count}`);
-      await swapTo('extreme',2);
-      assert.equal(await page.locator('#score').textContent(), `${count} / ${count}`);
-      await page.locator('#stop').click(); await page.evaluate(() => clearInterval(__timer));
-      console.log(`${count}-question sheet: motion → same sheet/score again: passed`);
+      await page.evaluate(async data => {
+        const img = new Image(); img.src='data:image/png;base64,'+data; await img.decode();
+        __images.extreme=img; window.__spoken=[]; window.__scene='extreme'; window.__movingImage='extreme';
+      }, data);
+      await page.locator('#start').click(); await expectNextRead(1, 4000); await expectScore(count, count);
+      await swapWithVisibleChange('extreme', 2); await expectScore(count, count);
+      assert.deepEqual(await page.evaluate(() => __spoken), [String(count), String(count)]);
+      await stopCamera();
+      console.log(`${count}-question sheet, repeated identical marks, rotation, and camera cleanup: passed`);
     }
     assert.deepEqual(errors, []);
-    console.log('Camera and screen wake lock release: passed');
+    console.log('Automatic camera flow, screen wake-lock release, and uncaught-error checks: passed');
   } finally { await browser.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -26,7 +26,7 @@
     say(grade) {
       this.stop();
       if (!this.available || !$('voice').checked) return;
-      const text = grade.review ? `Review needed. ${grade.correct} confirmed marks. ${grade.review} ${grade.review === 1 ? 'answer needs' : 'answers need'} checking.` : String(grade.correct);
+      const text = grade.review || grade.multiple ? `Review needed. ${grade.correct} confirmed marks.` : String(grade.correct);
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = 'en-IN'; utterance.rate = .92;
       this.utterance = utterance;
@@ -65,7 +65,6 @@
     status(text, state = '') {
       if ($('status').textContent !== text) $('status').textContent = text;
       $('status').dataset.state = state;
-      if (Controller.continuous) $('resulthint').textContent = text;
     },
     reveal(id) {
       if (document.fullscreenElement || window.matchMedia('(orientation: landscape)').matches || !window.matchMedia('(max-width: 860px)').matches) return;
@@ -83,20 +82,24 @@
       lastGrade = null;
       $('resultempty').hidden = false; $('resultcontent').hidden = true;
       $('answerbreakdown').open = false; $('reviewnote').hidden = true;
-      $('score').textContent = '—'; $('summary').textContent = 'No paper scanned';
+      $('score').textContent = '—'; $('scoretotal').textContent = ''; $('summary').textContent = 'No paper scanned';
       $('resultstate').textContent = 'Ready to scan'; $('answers').replaceChildren();
       $('repeat').disabled = true;
     },
     result(grade) {
       lastGrade = grade;
       $('resultempty').hidden = true; $('resultcontent').hidden = false;
-      $('score').textContent = grade.review ? `${grade.correct}–${grade.correct + grade.review} / ${grade.total}` : `${grade.correct} / ${grade.total}`;
-      $('summary').textContent = [`${grade.correct} correct`, grade.wrong && `${grade.wrong} wrong`, grade.blank && `${grade.blank} blank`, grade.multiple && `${grade.multiple} multiple`, grade.review && `${grade.review} to check`].filter(Boolean).join(' · ');
-      $('resultstate').textContent = (grade.paperNumber ? `Scan ${grade.paperNumber} · ` : '') + (grade.review ? 'Review needed' : 'Scanned');
-      $('resultstate').dataset.state = grade.review ? 'review' : 'good';
-      $('reviewnote').hidden = !grade.review;
-      $('reviewnote').textContent = `${grade.correct} confirmed marks. Check ${grade.review} ${grade.review === 1 ? 'answer' : 'answers'} before recording the total.`;
-      $('answerbreakdown').open = !!grade.review;
+      const checkQuestions = grade.detail.flatMap((answer, i) => ['review', 'multiple'].includes(answer.status) ? ['Q' + (i + 1)] : []);
+      $('score').textContent = `${grade.correct} correct`;
+      $('scoretotal').textContent = `of ${grade.total}`;
+      $('score').setAttribute('aria-label', `${grade.correct} confirmed correct out of ${grade.total}. ${grade.review} uncertain and ${grade.multiple} multiple answers.`);
+      $('summary').textContent = `${grade.blank} blank · ${grade.wrong} wrong`;
+      $('resultstate').textContent = (grade.paperNumber ? `Scan ${grade.paperNumber} · ` : '') + (checkQuestions.length ? 'Review needed' : 'Scanned');
+      $('resultstate').dataset.state = checkQuestions.length ? 'review' : 'good';
+      $('reviewnote').hidden = !checkQuestions.length;
+      $('reviewnote').textContent = checkQuestions.length ? 'Check ' + checkQuestions.join(', ') : '';
+      $('reviewnote').title = grade.review ? `${grade.correct}–${grade.correct + grade.review} possible marks. Multiple answers earn zero.` : 'Multiple answers earn zero.';
+      $('answerbreakdown').open = false;
       $('answers').replaceChildren(...grade.detail.map((d, i) => {
         const el = document.createElement('div'); el.className = 'cell ' + d.status;
         const b = document.createElement('strong');
@@ -109,13 +112,15 @@
       }));
       $('repeat').disabled = !Speech.available || !$('voice').checked;
     },
-    outline(result, w = 1, h = 1) {
+    outline(result, w = 1, h = 1, state = 'reading') {
       const canvas = $('overlay'); canvas.hidden = !result?.ok;
+      canvas.dataset.state = result?.ok ? state : 'off';
       if (!result?.ok) return;
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
       const ctx = canvas.getContext('2d'); ctx.clearRect(0, 0, w, h);
-      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#A64B16'; ctx.lineWidth = Math.max(2, w / 350);
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue(state === 'approved' ? '--success' : '--accent').trim();
+      ctx.lineWidth = Math.max(3, w / 260);
       ctx.beginPath(); result.points.forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.closePath(); ctx.stroke();
       ctx.beginPath(); ctx.arc(...result.fifth, w / 85, 0, Math.PI * 2); ctx.stroke();
     },
@@ -155,65 +160,43 @@
   };
 
   const Controller = (() => {
-    let mode = savedKey ? 'student' : 'key', locked = false, stable = 0, signature = '';
+    let mode = 'key', locked = false, stable = 0, signature = '';
     let stableSince = 0, lastStableAt = 0, referencePoints = null, observations = [];
-    let live = false, auto = false, autoPaused = false, paperNumber = 0, trigger = 'motion', settleMs = 300;
-    let revision = 0, manualRequest = false, lastCapture = null;
-    let cycle = new ScanCycle.MotionCycle();
+    let auto = false, autoPaused = false, paperNumber = 0;
+    let revision = 0, manualRequest = false;
+    const cycle = new ScanCycle.MotionCycle();
     function resetStability() { stable = 0; signature = ''; stableSince = 0; lastStableAt = 0; referencePoints = null; observations = []; }
     function reset(clear = false) {
       revision++; locked = false; resetStability();
       $('next').disabled = true; $('rescankey').disabled = true; $('rescankey').hidden = true;
       View.outline(null); if (clear) View.clear();
     }
-    function configure() {
-      const nextAuto = mode === 'student' && $('continuous').checked, nextTrigger = $('cyclemode').value;
-      revision++; resetStability(); manualRequest = false;
-      settleMs = Number($('settletime').value);
-      if (!live || auto !== nextAuto || trigger !== nextTrigger) {
-        cycle = nextTrigger === 'motion' ? new ScanCycle.MotionCycle() : new ScanCycle.Cycle();
-        autoPaused = false;
-        if (nextAuto && nextTrigger === 'motion' && locked && lastCapture) {
-          const { scene, areas, points, rows } = lastCapture;
-          cycle.capture(scene, areas, performance.now(), points, rows);
-        }
-      }
-      auto = nextAuto; trigger = nextTrigger;
-      if (auto && trigger === 'empty' && cycle.phase === 'setup') $('continuoussettings').open = true;
-      $('calibrate').disabled = !auto || trigger !== 'empty'; $('calibrate').textContent = 'Set empty view';
-      $('pauseauto').hidden = !auto; $('pauseauto').textContent = autoPaused ? 'Resume scanning' : 'Pause scanning'; $('pauseauto').setAttribute('aria-pressed', String(autoPaused));
-      $('next').classList.toggle('primary', !auto);
-      $('scanner').dataset.cyclePhase = autoPaused ? 'paused' : auto ? cycle.phase : 'manual';
-    }
     function startLive() {
-      paperNumber = 0; lastCapture = null; configure(); live = true;
-      if (auto) View.status(trigger === 'motion' ? 'Place a paper in view and hold it still.' : 'Clear the desk, then tap Set empty view.');
+      revision++; resetStability(); cycle.reset(); manualRequest = false;
+      auto = mode === 'student'; autoPaused = false; paperNumber = 0;
+      $('pauseauto').hidden = !auto;
+      $('pauseauto').textContent = 'Pause'; $('pauseauto').setAttribute('aria-label', 'Pause scanning'); $('pauseauto').setAttribute('aria-pressed', 'false');
+      $('scanner').dataset.cyclePhase = auto ? cycle.phase : 'key';
+      View.status('Place a paper in view and hold it still.');
     }
     function endLive() {
-      revision++; live = false; auto = false; autoPaused = false; lastCapture = null; manualRequest = false; cycle.reset(); resetStability();
-      $('calibrate').disabled = true; $('scanner').dataset.cyclePhase = 'off';
-      $('pauseauto').hidden = true; $('pauseauto').textContent = 'Pause scanning'; $('pauseauto').setAttribute('aria-pressed', 'false');
-      $('next').classList.add('primary');
-      $('resulthint').textContent = 'Place the next paper, then tap Next paper.';
-    }
-    function beginCalibration() {
-      if (!live || !auto || trigger !== 'empty') return;
-      revision++; cycle.beginCalibration(); resetStability();
-      $('calibrate').disabled = true;
-      View.status('Keep the desk clear and the phone still.');
+      revision++; auto = false; autoPaused = false; manualRequest = false; cycle.reset(); resetStability();
+      $('scanner').dataset.cyclePhase = 'off';
+      $('pauseauto').hidden = true; $('pauseauto').textContent = 'Pause'; $('pauseauto').setAttribute('aria-pressed', 'false');
     }
     function manualNext() {
-      if (auto) { cycle.manualNext(); autoPaused = false; $('pauseauto').textContent = 'Pause scanning'; $('pauseauto').setAttribute('aria-pressed', 'false'); }
+      if (auto) { cycle.manualNext(); autoPaused = false; $('pauseauto').textContent = 'Pause'; $('pauseauto').setAttribute('aria-label', 'Pause scanning'); $('pauseauto').setAttribute('aria-pressed', 'false'); }
       reset(); manualRequest = true;
     }
     function pause() { revision++; resetStability(); cycle.pause(); }
     function toggleAutoPause() {
-      if (!live || !auto) return;
+      if (!auto) return;
       autoPaused = !autoPaused; pause(); View.outline(null);
-      $('pauseauto').textContent = autoPaused ? 'Resume scanning' : 'Pause scanning';
+      $('pauseauto').textContent = autoPaused ? 'Resume' : 'Pause';
+      $('pauseauto').setAttribute('aria-label', autoPaused ? 'Resume scanning' : 'Pause scanning');
       $('pauseauto').setAttribute('aria-pressed', String(autoPaused));
       $('scanner').dataset.cyclePhase = autoPaused ? 'paused' : cycle.phase;
-      View.status(autoPaused ? 'Scanning paused. Tap Resume scanning when ready.' : trigger === 'motion' ? 'Scanning resumed. Change the paper, or tap Next paper.' : 'Scanning resumed. Remove the whole paper to continue.');
+      View.status(autoPaused ? 'Scanning paused. Tap Resume when ready.' : 'Scanning resumed. Change the paper, or tap Next paper.');
     }
     function setMode(nextMode) {
       mode = nextMode; reset(true);
@@ -225,7 +208,7 @@
       $('mode-sheet').setAttribute('aria-pressed', String(sheetMode));
       $('scanworkspace').hidden = sheetMode; $('downloadpanel').hidden = !sheetMode;
       $('keypanel').hidden = !keyMode; $('resultpanel').hidden = !studentMode;
-      $('studentcontrols').hidden = !studentMode; $('continuoussettings').hidden = !studentMode;
+      $('studentcontrols').hidden = !studentMode;
       $('scanner-title').textContent = keyMode ? 'Scan answer key' : 'Scan a paper';
       $('file').setAttribute('aria-label', keyMode ? 'Upload an answer-key photo' : 'Upload a student paper photo');
       $('modehelp').textContent = keyMode ? 'Scan the teacher’s filled answer sheet, then check and save the answers.' : sheetMode ? 'Download an answer sheet for your quiz.' : 'Place a paper in view. The saved answer key is used to check it.';
@@ -246,23 +229,11 @@
           resetStability(); View.outline(null);
           View.status('Hold the paper still.'); return;
         }
-        if (event === 'setup') {
-          resetStability(); $('calibrate').disabled = false; $('continuoussettings').open = true;
-          View.status('Clear the desk, then tap Set empty view.'); return;
-        }
-        if (['calibrating', 'remove-sheet', 'hold-desk', 'light-background'].includes(event)) {
-          resetStability();
-          View.status(event === 'light-background' ? 'Use a darker desk or mat for this scan method.' : event === 'remove-sheet' ? 'Remove the paper before setting the empty view.' : 'Keep the desk clear while the empty view is saved.'); return;
-        }
-        if (event === 'calibrated' || event === 'cleared') {
-          reset(); $('calibrate').disabled = false; $('calibrate').textContent = 'Reset empty view';
-          if (event === 'calibrated') $('continuoussettings').open = false;
-          View.status('Desk clear. Place the next paper.', 'good'); return;
-        }
-        if (event === 'held' || event === 'clearing') {
-          View.outline(null);
-          const text = Speech.busy ? 'Reading the marks aloud…' : event === 'clearing' ? 'Checking the empty desk…' : lastGrade?.review ? 'Check the highlighted answers before recording the marks.' : trigger === 'motion' ? 'Change the paper when you’re ready.' : 'Remove the paper when you’re ready.';
-          View.status(text, lastGrade?.review ? 'bad' : ''); return;
+        if (event === 'held') {
+          View.outline(result, w, h, 'approved');
+          const needsCheck = lastGrade?.review || lastGrade?.multiple;
+          const text = Speech.busy ? 'Reading the marks aloud…' : needsCheck ? 'Check the listed questions before recording the marks.' : 'Change the paper when you’re ready.';
+          View.status(text, needsCheck ? 'bad' : 'good'); return;
         }
       }
       if (locked) return;
@@ -271,9 +242,6 @@
       if (mode === 'student' && result.count !== savedKey.count) {
         resetStability();
         View.status(`This paper has ${result.count} questions. Your answer key has ${savedKey.count}.`, 'bad'); return;
-      }
-      if (auto && trigger === 'empty' && !still && !ScanCycle.paperContrast(scene, cycle.baseline)) {
-        resetStability(); View.status('Use a darker desk or mat, or choose manual scanning.', 'bad'); return;
       }
       const sig = String(result.count);
       const stillGeometry = referencePoints && result.points.every((p, i) => Math.hypot(p[0] - referencePoints[i][0], p[1] - referencePoints[i][1]) <= Math.hypot(w, h) * .005);
@@ -286,7 +254,7 @@
       else { stable = 1; stableSince = now; referencePoints = result.points; observations = []; }
       observations.push(rows); if (observations.length > 16) observations.shift();
       signature = sig; lastStableAt = now;
-      const holdMs = auto && !manualRequest ? settleMs : 0;
+      const holdMs = auto && !manualRequest ? 300 : 0;
       if (!still && (stable < 3 || now - stableSince < holdMs)) { View.status('Hold the paper still…'); return; }
       if (!still && auto && Speech.busy) { View.status('Finishing the spoken result…'); return; }
       if (!still) rows = rows.map((row, q) => {
@@ -294,6 +262,7 @@
         return variants.size > 1 ? { ...row, type: 'review', answer: '' } : row;
       });
       locked = true; manualRequest = false;
+      View.outline(result, w, h, 'approved');
       if (mode === 'key') {
         Draft.capture(result, rows); $('rescankey').disabled = false; $('rescankey').hidden = false;
         const incomplete = rows.some(r => r.type !== 'marked');
@@ -301,22 +270,20 @@
         View.reveal('keypanel');
       } else {
         const grade = OMR.grade(rows, savedKey.answers);
-        if (!still) {
+        if (auto && !still) {
           const areas = result.markerAreas.map(area => area / (w * h));
-          lastCapture = { scene, areas, points: result.points, rows };
-          if (auto) {
-            grade.paperNumber = ++paperNumber;
-            cycle.capture(scene, areas, now, result.points, rows);
-            $('scanner').dataset.cyclePhase = cycle.phase;
-          }
+          grade.paperNumber = ++paperNumber;
+          cycle.capture(scene, areas, now, result.points, rows);
+          $('scanner').dataset.cyclePhase = cycle.phase;
         }
         View.result(grade); $('next').disabled = false;
-        View.status(grade.review ? 'Review needed. Check the highlighted answers before recording the marks.' : auto && !still ? trigger === 'motion' ? 'Scanned. Change the paper when you’re ready.' : 'Scanned. Remove the paper when you’re ready.' : 'Scanned. Tap Next paper when you’re ready.', grade.review ? 'bad' : 'good');
+        const needsCheck = grade.review || grade.multiple;
+        View.status(needsCheck ? 'Review needed. Check the listed questions before recording the marks.' : auto && !still ? 'Scanned. Change the paper when you’re ready.' : 'Scanned. Upload the next paper when ready.', needsCheck ? 'bad' : 'good');
         Speech.say(grade);
         if (!auto || still) View.reveal('resultpanel');
       }
     }
-    return { get mode() { return mode; }, get revision() { return revision; }, get locked() { return locked; }, get continuous() { return auto; }, get autoPaused() { return autoPaused; }, get markersOnly() { return auto && trigger === 'empty' && cycle.phase === 'held'; }, reset, setMode, accept, startLive, endLive, configure, beginCalibration, manualNext, pause, toggleAutoPause };
+    return { get mode() { return mode; }, get revision() { return revision; }, get locked() { return locked; }, get continuous() { return auto; }, get autoPaused() { return autoPaused; }, reset, setMode, accept, startLive, endLive, manualNext, pause, toggleAutoPause };
   })();
 
   const ScreenAwake = {
@@ -389,7 +356,7 @@
       if (canvas.height !== height) canvas.height = height;
       ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
       const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const { result, scene } = await FrameProcessor.read(image, { markersOnly: !still && Controller.markersOnly, describeScene: !still && Controller.mode === 'student' });
+      const { result, scene } = await FrameProcessor.read(image, { describeScene: !still && Controller.mode === 'student' });
       if (id !== generation || revision !== Controller.revision || (!still && document.visibilityState !== 'visible')) return;
       const elapsed = performance.now() - started;
       // Reading speed affects cadence, not the required number of verified observations.
@@ -489,29 +456,6 @@
   $('start').addEventListener('click', () => Camera.start());
   $('stop').addEventListener('click', () => { Camera.stop(); Speech.stop(); View.status('Camera stopped.'); });
   $('file').addEventListener('change', event => { Camera.photo(event.target.files[0]); event.target.value = ''; });
-  $('calibrate').addEventListener('click', () => Controller.beginCalibration());
-  function updateStandOptions() {
-    const enabled = $('continuous').checked, empty = $('cyclemode').value === 'empty', seconds = Number($('settletime').value) / 1000;
-    $('continuousoptions').hidden = !enabled; $('standhint').hidden = !enabled; $('manualhelp').hidden = enabled; $('calibrate').hidden = !enabled || !empty;
-    $('standvalue').textContent = enabled ? (seconds === .3 ? 'Quick scan' : `${seconds}s hold`) : '';
-    $('standhint').textContent = empty ? 'Use a dark desk or mat. Clear the whole paper between scans.' : `Moving or covering the answer grid can read the same paper again. Pause scanning while writing near it.`;
-    $('continuoushelp').textContent = empty ? `Set the empty view once. Remove each paper and wait for “Desk clear” before adding the next.` : `Change the paper, then hold it still. Matching answers and marks are read again. No empty-desk gap is needed.`;
-  }
-  function changeStandSettings() {
-    updateStandOptions();
-    if (Camera.active) {
-      Controller.configure();
-      if (Controller.autoPaused) View.status('Scanning paused. Tap Resume scanning when ready.');
-      else if (Controller.continuous && $('cyclemode').value === 'empty' && $('scanner').dataset.cyclePhase === 'setup') View.status('Clear the desk, then tap Set empty view.');
-      else View.status(Controller.locked ? Controller.continuous ? 'Change the paper when you’re ready.' : 'Tap Next paper when you’re ready.' : 'Place a paper in view and hold it still.');
-      return;
-    }
-    $('resulthint').textContent = $('continuous').checked ? 'Change the paper for the next scan. Pause scanning while writing near the grid.' : 'Place the next paper, then tap Next paper.';
-    View.status($('continuous').checked ? $('cyclemode').value === 'motion' ? 'Auto scanning is on. Start the camera when ready.' : 'Start the camera on a clear desk, then tap Set empty view.' : 'Auto scanning is off. Tap Next paper after each result.');
-  }
-  $('continuous').addEventListener('change', changeStandSettings);
-  $('cyclemode').addEventListener('change', changeStandSettings);
-  $('settletime').addEventListener('change', changeStandSettings);
   $('pauseauto').addEventListener('click', () => Controller.toggleAutoPause());
   $('mode-key').addEventListener('click', () => { ScanDisplay.leave(); Camera.stop(); Speech.stop(); Controller.setMode('key'); ScanDisplay.update(); View.reveal('scanner'); });
   $('mode-student').addEventListener('click', () => { if (savedKey) { ScanDisplay.leave(); Camera.stop(); Speech.stop(); Controller.setMode('student'); ScanDisplay.update(); View.reveal('scanner'); } });
@@ -555,7 +499,6 @@
     if (Camera.active && document.visibilityState === 'visible') { ScreenAwake.request(); View.status(Controller.autoPaused ? 'Scanning is paused. Tap Resume scanning when ready.' : 'Camera resumed. Change the paper or tap Next paper.'); }
   });
   if (!Speech.available) { $('voice').checked = false; $('voice').disabled = true; $('voicenote').hidden = false; }
-  Draft.show(savedKey ? [...savedKey.answers] : Array(10).fill(''), [], !!savedKey);
-  if (savedKey) $('draftstate').textContent = 'Saved';
-  View.saved(); Controller.setMode(Controller.mode); updatePreview(); updateStandOptions(); ScanDisplay.update();
+  Draft.show(Array(10).fill(''), [], false);
+  View.saved(); Controller.setMode(Controller.mode); updatePreview(); ScanDisplay.update();
 })();

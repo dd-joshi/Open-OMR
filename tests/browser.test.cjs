@@ -16,7 +16,7 @@ async function fixture(page, count, { kind = 'key', angle = 0, format = 'png', a
       if (kind === 'mixed' && q === 1) option = (option + 1) % 4;
       const fill = (o, radius = 10.7) => { ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(...row[o], radius, 0, 2 * Math.PI); ctx.fill(); };
       fill(option, kind === 'mixed' && q === 4 ? 4.8 : 10.7);
-      if (kind === 'mixed' && q === 3) fill((option + 1) % 4);
+      if (['mixed', 'multiple'].includes(kind) && q === 3) fill((option + 1) % 4);
     });
     const rad = angle * Math.PI / 180, output = document.createElement('canvas');
     output.width = Math.ceil(Math.abs(canvas.width * Math.cos(rad)) + Math.abs(canvas.height * Math.sin(rad))) + 80;
@@ -87,19 +87,32 @@ async function main() {
     assert.equal(await page.locator('#resultempty').isVisible(), true);
     assert.equal(await page.evaluate(() => window.__spoken.length), 0);
     await upload(page, 17, { angle: 180, format: 'jpg' });
-    assert.equal(await page.locator('#score').textContent(), '17 / 17');
+    assert.equal(await page.locator('#score').textContent(), '17 correct');
+    assert.equal(await page.locator('#scoretotal').textContent(), 'of 17');
+    assert.equal(await page.locator('#overlay').getAttribute('data-state'), 'approved');
+    assert.equal(await page.locator('#overlay').evaluate(canvas => canvas.getContext('2d').strokeStyle), '#2f6f4f');
     assert.equal(await page.evaluate(() => window.__spoken.at(-1)), '17');
     await page.reload(); await page.locator('#sheetpreview canvas').waitFor({ state: 'attached' });
     assert.equal(await page.locator('#totalquestions').textContent(), '17');
     assert.equal(await page.locator('#score').textContent(), '—');
-    assert.equal(await page.locator('#mode-student').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('#mode-key').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('#keyeditor').isHidden(), true);
+    await page.locator('#manualkey').click();
+    assert.equal(await page.locator('#keygrid select').evaluateAll(selects => selects.every(select => select.value === '')), true);
+    assert.equal(await page.locator('#savekey').isDisabled(), true);
+    await page.locator('#mode-student').click();
     console.log('Rotated scanned key → save → student score/speech → reload persistence: passed');
 
     await upload(page, 17, { angle: 37, kind: 'mixed' });
-    assert.equal(await page.locator('#score').textContent(), '13–14 / 17');
-    assert.match(await page.locator('#summary').textContent(), /13 correct · 1 wrong · 1 blank · 1 multiple · 1 to check/);
-    assert.match(await page.evaluate(() => window.__spoken.at(-1)), /Review needed/);
-    assert.match(await page.locator('#reviewnote').textContent(), /13 confirmed marks. Check 1 answer/);
+    assert.equal(await page.locator('#score').textContent(), '13 correct');
+    assert.equal(await page.locator('#summary').textContent(), '1 blank · 1 wrong');
+    assert.equal(await page.evaluate(() => window.__spoken.at(-1)), 'Review needed. 13 confirmed marks.');
+    assert.equal(await page.locator('#reviewnote').textContent(), 'Check Q4, Q5');
+    assert.equal(await page.locator('#answerbreakdown').evaluate(el => el.open), false);
+    await upload(page, 17, { kind: 'multiple' });
+    assert.equal(await page.locator('#score').textContent(), '16 correct');
+    assert.equal(await page.locator('#reviewnote').textContent(), 'Check Q4');
+    assert.equal(await page.evaluate(() => window.__spoken.at(-1)), 'Review needed. 16 confirmed marks.');
     const spokenBeforeMismatch = await page.evaluate(() => window.__spoken.length);
     await upload(page, 16, {});
     assert.match(await page.locator('#status').textContent(), /paper has 16 questions. Your answer key has 17/);
@@ -114,7 +127,7 @@ async function main() {
     await page.locator('#mode-key').click(); await upload(page, 40, { angle: 270 });
     assert.match(await page.locator('#status').textContent(), /Answer key scanned/);
     await page.locator('#savekey').click(); await upload(page, 40, { angle: 143, kind: 'mixed' });
-    assert.equal(await page.locator('#score').textContent(), '36–37 / 40');
+    assert.equal(await page.locator('#score').textContent(), '36 correct');
     await page.screenshot({ path: path.join(artifacts, 'graded-40.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -136,7 +149,7 @@ async function main() {
     }, cameraInput.buffer.toString('base64'));
     const beforeCamera = await page.evaluate(() => window.__spoken.length);
     await page.locator('#start').click();
-    await page.waitForFunction(() => document.getElementById('score').textContent === '40 / 40');
+    await page.waitForFunction(() => document.getElementById('score').textContent === '40 correct');
     await page.waitForTimeout(800);
     assert.equal(await page.evaluate(() => window.__spoken.length), beforeCamera + 1);
     await page.locator('#next').click();
@@ -159,6 +172,7 @@ async function main() {
       window.speechSynthesis.cancel = () => {};
     });
     const phone = await mobile.newPage(); await phone.goto(url); await phone.locator('#sheetpreview canvas').waitFor({ state: 'attached' });
+    await phone.locator('#mode-student').click();
     for (const [width, height] of [[320,568], [360,800], [390,844], [430,932], [768,1024], [844,390]]) {
       await phone.setViewportSize({ width, height });
       const layout = await phone.evaluate(() => ({
@@ -172,8 +186,8 @@ async function main() {
     await phone.screenshot({ path: path.join(artifacts, 'palette-mobile-start.png'), fullPage: true });
     await upload(phone, 40, { angle: 37, kind: 'mixed' });
     await phone.waitForFunction(() => {
-      const top = document.getElementById('resultpanel').getBoundingClientRect().top;
-      return top > 60 && top < 100;
+      const result = document.getElementById('resultpanel').getBoundingClientRect();
+      return result.top >= 60 && result.bottom <= innerHeight;
     });
     assert.equal(await phone.locator('#mode-student').getAttribute('aria-pressed'), 'true');
     const nextBox = await phone.locator('#next').boundingBox();
@@ -188,6 +202,7 @@ async function main() {
     await phone.screenshot({ path: path.join(artifacts, 'palette-mobile-download.png') });
     await phone.locator('#mode-key').click();
     assert.equal(await phone.locator('#voice').isHidden(), true);
+    await phone.locator('#manualkey').click();
     await phone.locator('#keycount').fill('40');
     assert.equal(await phone.locator('#keygrid select').count(), 40);
     console.log('Touch layouts 320–844 px, readable inputs, 44 px targets, result/Next navigation and download shortcut: passed');
