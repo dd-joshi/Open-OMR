@@ -37,7 +37,7 @@ async function main() {
     assert.equal(await page.locator('#keyempty').isVisible(), true);
     assert.equal(await page.locator('#keyeditor').isHidden(), true);
     assert.deepEqual(await page.locator('#keygrid select').evaluateAll(selects => selects.map(select => select.value)), Array(10).fill(''));
-    assert.equal(await page.locator('#continuous, #cyclemode, #settletime, #calibrate').count(), 0);
+    assert.equal(await page.locator('#continuous, #cyclemode, #settletime, #calibrate, #next').count(), 0);
     assert.equal(await page.locator('#mode-student').isEnabled(), true);
     await page.locator('#mode-student').click();
     console.log('Saved key remains available for grading; startup shows a fresh, empty answer-key draft: passed');
@@ -148,18 +148,17 @@ async function main() {
     // Native speech may go idle without firing onend. It must not block the
     // following aligned paper forever; true long speech is tested below.
     await page.evaluate(() => { window.__dropSpeechEnd = true; });
-    await page.locator('#next').click(); await expectNextRead(5);
+    await setScene('sevenA'); await expectNextRead(5);
     await page.waitForFunction(() => !speechSynthesis.speaking);
     await page.evaluate(() => { window.__dropSpeechEnd = false; });
-    await setScene('sevenA'); await expectNextRead(6, 3000);
+    await setScene('sevenB'); await expectNextRead(6, 3000);
     assert.equal(await page.evaluate(() => __spoken[5]), '7');
     console.log('A dropped speech-end callback recovers when the voice engine is idle: passed');
 
-    const manualStarted = Date.now();
-    await page.locator('#next').click(); await expectNextRead(7, 1800);
+    await swapWithVisibleChange('sevenB', 7);
     await expectScore(7, 10, 0, 3);
     await page.waitForTimeout(650); assert.equal(await spoken(), 7);
-    console.log(`Manual Next reads the held paper promptly (${Date.now()-manualStarted-650} ms) and only once: passed`);
+    console.log('Identical papers are read again after a visible swap, without a manual override: passed');
     await stopCamera();
     if (process.env.OMR_TEST_QUICK_ONLY === '1') {
       assert.deepEqual(errors, []);
@@ -200,8 +199,8 @@ async function main() {
     assert.equal(await spoken(), 7);
     await page.locator('#pauseauto').click(); await page.waitForTimeout(1300);
     assert.equal(await spoken(), 7, 'Resume must not infer a paper change that happened while paused.');
-    await page.locator('#next').click(); await expectNextRead(8, 1800); await expectScore(10, 10);
-    console.log('Pause ignores handling, Resume retains the lock, and Next paper permits a deliberate reread: passed');
+    await swapWithVisibleChange('paper', 8); await expectScore(10, 10);
+    console.log('Pause ignores handling, Resume retains the lock, and the next visible swap resumes grading: passed');
 
     await page.evaluate(() => { window.__movingImage = 'wrongCount'; window.__scene = 'moving'; });
     await page.waitForTimeout(1000); await setScene('wrongCount');

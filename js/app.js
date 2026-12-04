@@ -163,16 +163,16 @@
     let mode = 'key', locked = false, stable = 0, signature = '';
     let stableSince = 0, lastStableAt = 0, referencePoints = null, observations = [];
     let auto = false, autoPaused = false, paperNumber = 0;
-    let revision = 0, manualRequest = false;
+    let revision = 0;
     const cycle = new ScanCycle.MotionCycle();
     function resetStability() { stable = 0; signature = ''; stableSince = 0; lastStableAt = 0; referencePoints = null; observations = []; }
     function reset(clear = false) {
       revision++; locked = false; resetStability();
-      $('next').disabled = true; $('rescankey').disabled = true; $('rescankey').hidden = true;
+      $('rescankey').disabled = true; $('rescankey').hidden = true;
       View.outline(null); if (clear) View.clear();
     }
     function startLive() {
-      revision++; resetStability(); cycle.reset(); manualRequest = false;
+      revision++; resetStability(); cycle.reset();
       auto = mode === 'student'; autoPaused = false; paperNumber = 0;
       $('pauseauto').hidden = !auto;
       $('pauseauto').textContent = 'Pause'; $('pauseauto').setAttribute('aria-label', 'Pause scanning'); $('pauseauto').setAttribute('aria-pressed', 'false');
@@ -180,13 +180,14 @@
       View.status('Place a paper in view and hold it still.');
     }
     function endLive() {
-      revision++; auto = false; autoPaused = false; manualRequest = false; cycle.reset(); resetStability();
+      revision++; auto = false; autoPaused = false; cycle.reset(); resetStability();
       $('scanner').dataset.cyclePhase = 'off';
       $('pauseauto').hidden = true; $('pauseauto').textContent = 'Pause'; $('pauseauto').setAttribute('aria-pressed', 'false');
     }
-    function manualNext() {
-      if (auto) { cycle.manualNext(); autoPaused = false; $('pauseauto').textContent = 'Pause'; $('pauseauto').setAttribute('aria-label', 'Pause scanning'); $('pauseauto').setAttribute('aria-pressed', 'false'); }
-      reset(); manualRequest = true;
+    function lightingChanged() {
+      revision++; resetStability();
+      if (locked) cycle.pause(); else cycle.reset();
+      View.outline(null);
     }
     function pause() { revision++; resetStability(); cycle.pause(); }
     function toggleAutoPause() {
@@ -196,7 +197,7 @@
       $('pauseauto').setAttribute('aria-label', autoPaused ? 'Resume scanning' : 'Pause scanning');
       $('pauseauto').setAttribute('aria-pressed', String(autoPaused));
       $('scanner').dataset.cyclePhase = autoPaused ? 'paused' : cycle.phase;
-      View.status(autoPaused ? 'Scanning paused. Tap Resume when ready.' : 'Scanning resumed. Change the paper, or tap Next paper.');
+      View.status(autoPaused ? 'Scanning paused. Tap Resume when ready.' : 'Scanning resumed. Change the paper when ready.');
     }
     function setMode(nextMode) {
       mode = nextMode; reset(true);
@@ -254,14 +255,14 @@
       else { stable = 1; stableSince = now; referencePoints = result.points; observations = []; }
       observations.push(rows); if (observations.length > 16) observations.shift();
       signature = sig; lastStableAt = now;
-      const holdMs = auto && !manualRequest ? 300 : 0;
+      const holdMs = auto ? 300 : 0;
       if (!still && (stable < 3 || now - stableSince < holdMs)) { View.status('Hold the paper still…'); return; }
       if (!still && auto && Speech.busy) { View.status('Finishing the spoken result…'); return; }
       if (!still) rows = rows.map((row, q) => {
         const variants = new Set(observations.map(frame => frame[q].type + ':' + frame[q].answer));
         return variants.size > 1 ? { ...row, type: 'review', answer: '' } : row;
       });
-      locked = true; manualRequest = false;
+      locked = true;
       View.outline(result, w, h, 'approved');
       if (mode === 'key') {
         Draft.capture(result, rows); $('rescankey').disabled = false; $('rescankey').hidden = false;
@@ -276,14 +277,14 @@
           cycle.capture(scene, areas, now, result.points, rows);
           $('scanner').dataset.cyclePhase = cycle.phase;
         }
-        View.result(grade); $('next').disabled = false;
+        View.result(grade);
         const needsCheck = grade.review || grade.multiple;
         View.status(needsCheck ? 'Review needed. Check the listed questions before recording the marks.' : auto && !still ? 'Scanned. Change the paper when you’re ready.' : 'Scanned. Upload the next paper when ready.', needsCheck ? 'bad' : 'good');
         Speech.say(grade);
         if (!auto || still) View.reveal('resultpanel');
       }
     }
-    return { get mode() { return mode; }, get revision() { return revision; }, get locked() { return locked; }, get continuous() { return auto; }, get autoPaused() { return autoPaused; }, reset, setMode, accept, startLive, endLive, manualNext, pause, toggleAutoPause };
+    return { get mode() { return mode; }, get revision() { return revision; }, get locked() { return locked; }, get continuous() { return auto; }, get autoPaused() { return autoPaused; }, reset, setMode, accept, startLive, endLive, lightingChanged, pause, toggleAutoPause };
   })();
 
   const ScreenAwake = {
@@ -346,7 +347,51 @@
 
   const Camera = (() => {
     let stream = null, timer = null, frameCallback = null, generation = 0, photoURL = null, expectedInterval = 0;
+    let torchTrack = null, torchOn = false, torchBusy = false, lightingUntil = 0;
     const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+    function updateTorch() {
+      $('torch').hidden = !torchTrack;
+      $('torch').disabled = !torchTrack || torchBusy;
+      $('torch').textContent = torchOn ? 'Light on' : 'Flashlight';
+      $('torch').setAttribute('aria-pressed', String(torchOn));
+      const label = torchOn ? 'Turn flashlight off' : 'Turn flashlight on';
+      $('torch').setAttribute('aria-label', label); $('torch').title = label;
+    }
+    function configureTorch(track) {
+      try {
+        const capability = track?.getCapabilities?.().torch;
+        const supported = capability === true || (Array.isArray(capability) && capability.includes(true) && capability.includes(false));
+        if (supported && typeof track.applyConstraints === 'function') {
+          torchTrack = track; torchOn = track.getSettings?.().torch === true;
+        }
+      } catch { /* Some camera drivers expose no lighting controls. */ }
+      updateTorch();
+    }
+    async function toggleTorch() {
+      if (!torchTrack || torchBusy) return;
+      const track = torchTrack, id = generation, enabled = !torchOn;
+      torchBusy = true; updateTorch(); Controller.lightingChanged();
+      $('torchstatus').hidden = true;
+      try {
+        await track.applyConstraints({ advanced: [{ torch: enabled }] });
+        if (id !== generation) {
+          if (enabled && track.readyState === 'live') await track.applyConstraints({ advanced: [{ torch: false }] });
+          return;
+        }
+        const actual = track.getSettings?.().torch;
+        torchOn = typeof actual === 'boolean' ? actual : enabled;
+        if (torchOn !== enabled) throw new Error('Camera did not apply the flashlight setting.');
+      } catch {
+        if (id !== generation) return;
+        $('torchstatus').textContent = 'Could not change the flashlight. Try again.';
+        $('torchstatus').hidden = false;
+      } finally {
+        if (id === generation) {
+          torchBusy = false; lightingUntil = performance.now() + 500;
+          Controller.lightingChanged(); updateTorch();
+        }
+      }
+    }
     async function frame(source, w, h, still = false) {
       const id = generation, revision = Controller.revision, started = performance.now();
       // Process the full frame; preview and overlay both use object-fit: contain.
@@ -371,6 +416,11 @@
     }
     function stop() {
       generation++; clearTimeout(timer); timer = null;
+      if (torchTrack && (torchOn || torchBusy)) {
+        try { torchTrack.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {}); } catch {}
+      }
+      torchTrack = null; torchOn = false; torchBusy = false; lightingUntil = 0;
+      updateTorch(); $('torchstatus').hidden = true;
       if (frameCallback !== null) $('video').cancelVideoFrameCallback(frameCallback);
       frameCallback = null;
       FrameProcessor.cancel();
@@ -396,6 +446,7 @@
           stop(); Speech.stop(); View.status('Camera stopped. Tap Start camera to continue.', 'bad');
         }));
         await video.play(); if (id !== generation) return;
+        configureTorch(s.getVideoTracks()[0]);
         View.status('Keep the full answer sheet in view.');
         Controller.startLive(); ScreenAwake.start();
         let lastStart = -Infinity, lastSample = null;
@@ -409,7 +460,7 @@
           frameCallback = null;
           const sample = metadata?.mediaTime ?? (video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime);
           try {
-            if (sample !== lastSample && now - lastStart >= 80 && document.visibilityState === 'visible' && !Controller.autoPaused && (!Controller.locked || Controller.continuous) && video.readyState >= 2 && video.videoWidth) {
+            if (sample !== lastSample && now - lastStart >= 80 && !torchBusy && now >= lightingUntil && document.visibilityState === 'visible' && !Controller.autoPaused && (!Controller.locked || Controller.continuous) && video.readyState >= 2 && video.videoWidth) {
               lastSample = sample; lastStart = now;
               await frame(video, video.videoWidth, video.videoHeight);
             }
@@ -439,7 +490,7 @@
         if (id === generation) { clearPhoto(); View.status('Could not read this photo. Try a clear PNG or JPG.', 'bad'); }
       } finally { if (photoURL !== url) URL.revokeObjectURL(url); }
     }
-    return { start, stop, photo, clearPhoto, get active() { return !!stream; } };
+    return { start, stop, photo, clearPhoto, toggleTorch, get active() { return !!stream; } };
   })();
 
   function updatePreview() {
@@ -455,6 +506,7 @@
 
   $('start').addEventListener('click', () => Camera.start());
   $('stop').addEventListener('click', () => { Camera.stop(); Speech.stop(); View.status('Camera stopped.'); });
+  $('torch').addEventListener('click', () => Camera.toggleTorch());
   $('file').addEventListener('change', event => { Camera.photo(event.target.files[0]); event.target.value = ''; });
   $('pauseauto').addEventListener('click', () => Controller.toggleAutoPause());
   $('mode-key').addEventListener('click', () => { ScanDisplay.leave(); Camera.stop(); Speech.stop(); Controller.setMode('key'); ScanDisplay.update(); View.reveal('scanner'); });
@@ -479,7 +531,6 @@
     View.reveal('scanner');
   });
   $('rescankey').addEventListener('click', () => { Camera.clearPhoto(); Controller.reset(); View.status(Camera.active ? 'Ready to scan another answer key.' : 'Start the camera or upload another key photo.'); View.reveal('scanner'); });
-  $('next').addEventListener('click', () => { Speech.stop(); Camera.clearPhoto(); Controller.manualNext(); View.status(Camera.active ? 'Place the next paper in view.' : 'Start the camera or upload the next paper.'); View.reveal('scanner'); });
   $('repeat').addEventListener('click', () => { if (lastGrade) Speech.say(lastGrade); });
   $('voice').addEventListener('change', () => { if (!$('voice').checked) Speech.stop(); $('repeat').disabled = !lastGrade || !Speech.available || !$('voice').checked; });
   $('sheetcount').addEventListener('input', updatePreview);
@@ -496,7 +547,7 @@
   window.addEventListener('pagehide', () => { Camera.stop(); Speech.stop(); });
   document.addEventListener('visibilitychange', () => {
     Controller.pause();
-    if (Camera.active && document.visibilityState === 'visible') { ScreenAwake.request(); View.status(Controller.autoPaused ? 'Scanning is paused. Tap Resume scanning when ready.' : 'Camera resumed. Change the paper or tap Next paper.'); }
+    if (Camera.active && document.visibilityState === 'visible') { ScreenAwake.request(); View.status(Controller.autoPaused ? 'Scanning is paused. Tap Resume when ready.' : 'Camera resumed. Change the paper when ready.'); }
   });
   if (!Speech.available) { $('voice').checked = false; $('voice').disabled = true; $('voicenote').hidden = false; }
   Draft.show(Array(10).fill(''), [], false);

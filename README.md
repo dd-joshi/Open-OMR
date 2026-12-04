@@ -9,15 +9,15 @@ Open `OMR_Scanner_V1_1.html` with its `styles.css` and `js` folder alongside it.
 3. Review the key. Blank, faint and multiple answers must be corrected before saving. Press **Save answer key**. The key is saved on this browser, with a session fallback when storage is restricted. On each page load, Answer key opens with an empty draft. A deliberately saved key stays available under **Scan papers**.
 4. Open **Scan papers**, then start the camera or upload a student photo. Each correct answer earns 1 mark, with no negative marking. **Read marks aloud** speaks just the score for clear answers. Multiple or uncertain answers receive a short review announcement. Question numbers needing checking appear on screen.
 5. Live student scanning is always automatic. After the score, slide the next paper into view and hold it still. Reading needs at least three verified camera frames over 0.3 seconds. A visible paper or camera movement allows identical answers to score again. A change in clearly filled bubbles can also identify the next paper in the same position.
-6. Use **Pause** when writing near the answer grid or handling a graded paper, then **Resume** before changing the sheet. **Next paper** starts a fresh reading attempt. Choosing another photo starts a new scan directly.
+6. Use **Pause** when writing near the answer grid or handling a graded paper, then **Resume** before changing the sheet. Choosing another photo starts a new scan directly.
 
 Blank and multiple answers earn zero. Faint or erased marks show a review range and a spoken review warning. Check them manually before assigning a final score. Student names and results are not saved.
 
 ## Continuous scanning and its limits
 
-The scanner continues reading the five-marker panel after grading. It checks for a change in paper position, visible occlusion or a sustained change in answers. An unmoving sheet stays locked. The scanner can verify the next paper while the previous score is being spoken and announces it when the voice finishes. **Next paper** starts a fresh three-frame check immediately.
+The scanner continues reading the five-marker panel after grading. It checks for a change in paper position, visible occlusion or a sustained change in answers. An unmoving sheet stays locked. The scanner can verify the next paper while the previous score is being spoken and announces it when the voice finishes.
 
-Motion is a trigger, not a student identity. Moving a graded sheet or passing a hand over the grid can start another scan of that same sheet once the view settles. A visible change of paper with exactly the same answers still starts a new attempt; a swap that looks identical and happens entirely between camera frames cannot be detected. Write away from the grid, pause auto while handling the same sheet, or use manual Next paper when you need deliberate control. The announced **Scan number** counts reading attempts rather than unique students.
+Moving a graded sheet or passing a hand over the grid can start another scan of that same sheet once the view settles. A visible change of paper with exactly the same answers starts a new attempt. An identical swap entirely between camera frames can be missed. Pause while handling the same sheet or writing near the grid. The announced **Scan number** counts reading attempts.
 
 Every scan validates the five markers, question-count code, bubble layout and marks before grading. A green camera outline indicates a captured, locked reading. Review cases show the question numbers alongside the result. Invalid or mismatched sheets produce no marks announcement. Background tabs suspend processing and discard partial motion and stability evidence on return. The app requests a screen wake lock while the camera runs and releases it on stop. [Screen Wake Lock](https://developer.chrome.com/docs/capabilities/web-apis/wake-lock)
 
@@ -28,7 +28,7 @@ Test the actual printed sheet, lighting, phone and stand before a class. These c
 Saved-key totals appear only on Answer key. Scan papers has an explicit “Using saved answer key” label. Blank sheet has its own independent question count; changing it never changes the saved key. There is one navigation bar:
 
 - **Answer key**: scan or upload a teacher sheet, or choose **Enter answers** to create a key manually. Review and save the answers.
-- **Scan papers** shows the correct count first, blank/wrong counts second, and questions needing checking third. **Pause**, **Next paper** and **Read marks again** sit below the result. The saved-key context and voice setting appear at the bottom of the panel.
+- **Scan papers** shows the correct count first, blank/wrong counts second, and questions needing checking third. **Pause** and **Read marks again** sit below the result. The saved-key context and voice setting appear at the bottom of the panel.
 - **Blank sheet**: set the question count, preview the sheet and download an A4 portrait PDF or PNG/JPG.
 
 The speaker and automatic-scan controls are available only on Scan papers. Scanning help stays collapsed below the active page.
@@ -38,6 +38,8 @@ The interface uses cream (`#F6F2EA`), warm white (`#FFFDF9`), navy (`#172033`) a
 ## Landscape scanning and reading feedback
 
 The scanner defaults to a wide camera view and requests a 16:9 rear-camera feed. On a phone, turn it sideways for camera and marks side by side. **Full screen** opens a focused scanning workstation and requests a landscape orientation lock where supported. Some browsers (including platforms that restrict orientation locking) require rotating the phone manually; the page remains usable in portrait. No CSS rotation or preview cropping is used.
+
+**Flashlight** appears beside **Stop camera** when the active camera exposes a controllable torch. Its pressed state and **Light on** label show that the lamp is enabled. Stopping the camera, changing tabs or uploading a photo releases the light. Scanning waits briefly for exposure to settle after a light change. [Camera torch capability](https://www.w3.org/TR/image-capture/#dom-mediatrackcapabilities-torch)
 
 Image recognition runs in a browser worker when available. The camera processes fresh video frames with one read in flight. On older browsers it polls for new frames. Processing time determines the allowed gap between verified observations on a slow device. Returning from a hidden tab discards partial stability evidence. A borderline answer that fluctuates on a steady sheet is flagged for review. [Video frame callbacks](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback)
 
@@ -78,5 +80,7 @@ Run `node tests/omr.test.cjs` for geometry/count/scoring regression tests withou
 Run `node tests/motion-cycle.test.cjs` for movement state checks. `tests/continuous.test.cjs` uses a browser MediaStream from generated paper images to exercise the automatic flow, equal scores, direct swaps, pause/resume, review questions, approved outlines and screen wake lock cleanup. It uses the same browser environment variables as the test below.
 
 `tests/browser.test.cjs` additionally exercises downloads, scanned keys, saved totals, student grades, speech requests, rotations, live video capture, errors and mobile layout. It needs `playwright-core`, a Chromium installation and the local server. Set `OMR_CHROMIUM` to a browser executable and, if the package is installed outside this folder, `OMR_PLAYWRIGHT` to its module directory. Then run `node tests/browser.test.cjs`. Browser screenshots and sample downloads go into the operating system's temporary folder.
+
+Run `node tests/camera-torch.test.cjs` with the same browser setup for simulated torch capability, on/off, driver failures, camera replacement and cleanup checks. Physical lamp behavior depends on the camera and browser.
 
 Additional checks: `node tests/pdf-export.test.cjs` validates the vector PDF structure; `tests/landscape-pdf.test.cjs` checks fullscreen, scope separation and actual PDF downloads. `tests/slow-camera.test.cjs` reproduces the formerly endless stable-frame wait with ~950 ms frame intervals and verifies that borderline marks complete as review. `tests/recognition-quality.test.cjs` checks clear, blurred and distant views of the actual exported sheet, including helpful refusals when image quality is insufficient. Run browser checks with the same environment variables above; set `OMR_TEST_NO_WORKER=1` for the fallback path.

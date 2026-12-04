@@ -107,6 +107,8 @@ body.scan-workspace-active main { max-width: 1240px; }
 .hint small { font-size: 12px; color: var(--muted); margin-top: 5px; }
 .camera-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 #scanfullscreen { margin-left: auto; }
+#torch[aria-pressed=true] { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+#torchstatus { margin-top: 8px; color: var(--warning); }
 #landscape-hint { display: none; grid-column: 1/-1; margin: 0; padding: 11px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-alt); color: var(--muted); font-size: 13px; line-height: 1.5; }
 #studentcontrols { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); }
 #scankeycontext { font-size: 12px; line-height: 1.5; color: var(--muted); }
@@ -146,7 +148,6 @@ summary::marker { color: var(--faint); font-size: 10px; }
 .result-actions { display: flex; flex-direction: column; gap: 8px; }
 .scan-action-buttons { display: flex; gap: 8px; }
 .scan-action-buttons > button { flex: 1; min-width: 0; }
-.scan-action-buttons #next { flex-grow: 1.35; }
 .scan-action-buttons #repeat { flex: 0 0 44px; padding: 6px; font-size: 22px; }
 .answer-breakdown { border-top: 1px solid var(--line); margin-top: 16px; }
 .answer-breakdown summary { min-height: 44px; align-content: center; padding: 7px 0; font-size: 13px; color: var(--muted); cursor: pointer; }
@@ -271,6 +272,8 @@ footer { padding: 16px 0 4px; font-size: 11px; color: var(--muted); }
 .scan-fullscreen .view { flex: 1 1 auto; min-height: 120px; max-height: none; aspect-ratio: 16/9; }
 .scan-fullscreen .camera-controls { flex-shrink: 0; gap: 6px; margin-top: 10px; }
 .scan-fullscreen .camera-controls > button, .scan-fullscreen .camera-controls > .file-button { flex: 1 1 auto; padding-left: 10px; padding-right: 10px; font-size: 13px; }
+.scan-fullscreen .camera-controls:has(#torch:not([hidden])) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.scan-fullscreen .camera-controls:has(#torch:not([hidden])) > button, .scan-fullscreen .camera-controls:has(#torch:not([hidden])) > .file-button { padding-left: 5px; padding-right: 5px; margin-left: 0; font-size: 12px; }
 .scan-fullscreen .status { flex-shrink: 0; margin-top: 8px; font-size: 12px; line-height: 1.4; }
 .scan-fullscreen #studentcontrols { margin-top: auto; padding-top: 8px; }
 .scan-fullscreen #scankeycontext { font-size: 11px; line-height: 1.4; }

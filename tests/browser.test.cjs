@@ -143,7 +143,11 @@ async function main() {
       navigator.mediaDevices.getUserMedia = async () => {
         window.__testStream = canvas.captureStream(10);
         // Canvas streams emit new frames only after drawing, like a camera's continuous feed.
-        window.__cameraTimer = setInterval(() => canvas.getContext('2d').drawImage(img, 0, 0), 100);
+        window.__cameraTimer = setInterval(() => {
+          const ctx=canvas.getContext('2d');
+          if (window.__cameraCovered) { ctx.fillStyle='#957455'; ctx.fillRect(0,0,canvas.width,canvas.height); }
+          else ctx.drawImage(img, 0, 0);
+        }, 100);
         return window.__testStream;
       };
     }, cameraInput.buffer.toString('base64'));
@@ -152,7 +156,9 @@ async function main() {
     await page.waitForFunction(() => document.getElementById('score').textContent === '40 correct');
     await page.waitForTimeout(800);
     assert.equal(await page.evaluate(() => window.__spoken.length), beforeCamera + 1);
-    await page.locator('#next').click();
+    await page.evaluate(() => {window.__cameraCovered=true;});
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => {window.__cameraCovered=false;});
     await page.waitForFunction(n => window.__spoken.length === n + 2, beforeCamera);
     await page.locator('#stop').click();
     await page.evaluate(() => clearInterval(window.__cameraTimer));
@@ -161,7 +167,7 @@ async function main() {
     await page.locator('#start').click();
     await page.waitForFunction(() => document.getElementById('status').textContent.includes('access was denied'));
     assert.equal(await page.locator('#start').isEnabled(), true);
-    console.log('40-question scan, live video stability/one announcement/Next student, stop and denied camera: passed');
+    console.log('40-question scan, live video stability, automatic next paper, stop and denied camera: passed');
     assert.deepEqual(errors, []);
 
     // Touch devices: narrow phones, larger phones, tablets and landscape.
@@ -190,11 +196,9 @@ async function main() {
       return result.top >= 60 && result.bottom <= innerHeight;
     });
     assert.equal(await phone.locator('#mode-student').getAttribute('aria-pressed'), 'true');
-    const nextBox = await phone.locator('#next').boundingBox();
-    assert.equal(nextBox.y > 0 && nextBox.y + nextBox.height < 780, true);
+    const repeatBox = await phone.locator('#repeat').boundingBox();
+    assert.equal(repeatBox.y > 0 && repeatBox.y + repeatBox.height < 780, true);
     await phone.screenshot({ path: path.join(artifacts, 'palette-mobile-result.png') });
-    await phone.locator('#next').click();
-    await phone.waitForFunction(() => document.getElementById('scanner').getBoundingClientRect().top < 100);
     await phone.locator('#mode-sheet').click();
     await phone.locator('#downloadpanel').waitFor({ state: 'visible' });
     assert.equal(await phone.locator('#mode-sheet').getAttribute('aria-pressed'), 'true');
@@ -205,7 +209,7 @@ async function main() {
     await phone.locator('#manualkey').click();
     await phone.locator('#keycount').fill('40');
     assert.equal(await phone.locator('#keygrid select').count(), 40);
-    console.log('Touch layouts 320–844 px, readable inputs, 44 px targets, result/Next navigation and download shortcut: passed');
+    console.log('Touch layouts 320–844 px, readable inputs, 44 px targets, result controls and download shortcut: passed');
 
     const blocked = await browser.newContext();
     await blocked.addInitScript(() => { Storage.prototype.getItem = Storage.prototype.setItem = () => { throw new Error('Storage blocked'); }; });

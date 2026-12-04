@@ -31,6 +31,11 @@ async function main(){
    const canvas=document.createElement('canvas'); canvas.width=1200; canvas.height=900;
    navigator.mediaDevices.getUserMedia=async()=>{
     const stream=canvas.captureStream(10);
+    const track=stream.getVideoTracks()[0], settings=track.getSettings.bind(track);
+    let light=false;
+    track.getCapabilities=()=>({torch:true});
+    track.getSettings=()=>({...settings(),torch:light});
+    track.applyConstraints=async constraints=>{light=constraints.advanced[0].torch;};
     window.__fullscreenDraw=setInterval(()=>canvas.getContext('2d').drawImage(image,0,0,1200,900),100);
     return stream;
    };
@@ -38,17 +43,21 @@ async function main(){
   await page.locator('#start').click();
   await page.waitForFunction(()=>document.getElementById('score').textContent==='9 correct');
   assert.equal(await page.locator('#pauseauto').isVisible(),true);
+  assert.equal(await page.locator('#torch').isVisible(),true);
+  await page.locator('#torch').click();
+  assert.equal(await page.locator('#torch').getAttribute('aria-pressed'),'true');
+  await page.waitForFunction(()=>document.getElementById('overlay').dataset.state==='approved' && !document.getElementById('overlay').hidden);
   for (const [width,height] of [[844,390],[1600,720],[667,375],[390,844]]) {
    await page.setViewportSize({width,height});
    const positions = await page.evaluate(() => {
     const rect = id => { const b=document.getElementById(id).getBoundingClientRect(); return {x:b.x,y:b.y,bottom:b.bottom,right:b.right,width:b.width,height:b.height}; };
-    return {view:rect('view'),score:rect('score'),summary:rect('summary'),review:rect('reviewnote'),controls:rect('studentcontrols'),next:rect('next'),key:rect('scankeycontext'),voice:rect('voice'),workspace:rect('scanworkspace'),overflow:document.getElementById('scanworkspace').scrollWidth>innerWidth};
+    return {view:rect('view'),score:rect('score'),summary:rect('summary'),review:rect('reviewnote'),controls:rect('studentcontrols'),pause:rect('pauseauto'),torch:rect('torch'),key:rect('scankeycontext'),voice:rect('voice'),workspace:rect('scanworkspace'),overflow:document.getElementById('scanworkspace').scrollWidth>innerWidth};
    });
    assert.equal(positions.overflow,false,JSON.stringify({width,height,positions}));
    assert.ok(positions.score.bottom<=positions.summary.y && positions.summary.bottom<=positions.review.y,JSON.stringify({width,height,positions}));
    assert.ok(positions.controls.y>=positions.review.bottom,JSON.stringify({width,height,positions}));
    if(width>height) {
-    assert.ok(positions.next.bottom<height && positions.voice.bottom<height,JSON.stringify({width,height,positions}));
+    assert.ok(positions.pause.bottom<height && positions.voice.bottom<height && positions.torch.bottom<height,JSON.stringify({width,height,positions}));
     assert.ok(positions.controls.x>positions.view.x+positions.view.width,JSON.stringify({width,height,positions}));
    }
    await page.screenshot({path:path.join(os.tmpdir(),'omr-browser-results',`fullscreen-review-${width}x${height}.png`)});

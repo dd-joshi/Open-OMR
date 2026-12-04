@@ -46,9 +46,11 @@
       <div class="camera-controls">
         <button class="primary" id="start" type="button">Start camera</button>
         <button id="stop" type="button" disabled hidden>Stop camera</button>
+        <button id="torch" type="button" aria-label="Turn flashlight on" aria-pressed="false" title="Turn flashlight on" disabled hidden>Flashlight</button>
         <button id="scanfullscreen" type="button">Full screen</button>
         <label class="file-button" for="file"><span id="filelabel">Upload photo</span><input class="visually-hidden" type="file" id="file" accept="image/*" aria-label="Upload an answer-key photo"></label>
       </div>
+      <p class="muted" id="torchstatus" role="status" hidden></p>
       <p class="status" id="status" role="status" aria-live="polite">Ready to scan your answer key.</p>
       <details class="scan-diagnostics"><summary>Trouble reading?</summary><p class="muted">Use a sheet downloaded from this app. Keep all five squares and the small code visible, move close enough to see the bubbles clearly, and avoid shadows.</p><p class="muted" id="read-diagnostics">Start the camera to check the image.</p></details>
 
@@ -77,7 +79,7 @@
         <p class="summary" id="summary">No paper scanned</p>
         <p class="review-note" id="reviewnote" hidden></p>
         <div class="result-actions">
-          <div class="scan-action-buttons"><button class="primary" id="pauseauto" type="button" aria-label="Pause scanning" aria-pressed="false" hidden>Pause</button><button id="next" type="button" disabled>Next paper</button><button class="text-button" id="repeat" type="button" aria-label="Read marks again" title="Read marks again" disabled>↻</button></div>
+          <div class="scan-action-buttons"><button class="primary" id="pauseauto" type="button" aria-label="Pause scanning" aria-pressed="false" hidden>Pause</button><button class="text-button" id="repeat" type="button" aria-label="Read marks again" title="Read marks again" disabled>↻</button></div>
         </div>
         <details class="answer-breakdown" id="answerbreakdown"><summary>View answers</summary>
           <div class="legend"><span class="correct">Correct</span><span class="wrong">Wrong / multiple</span><span class="review">Check</span></div>
@@ -113,7 +115,7 @@
       <li>Fill the teacher’s sheet with one correct answer per question. Scan it under Answer key, check the answers, and save.</li>
       <li>Open Scan papers to grade student copies. Each correct answer earns 1 mark. Blank and multiple answers earn zero.</li>
       <li>Keep the paper flat, use even light, and hold the camera above it. A faint or unclear answer is flagged for checking.</li>
-      <li>Auto scanning reads the next paper after movement and a steady hold. Moving or covering the same grid can trigger a repeat. Pause scanning while writing near it, or use Next paper manually.</li>
+      <li>Auto scanning reads the next paper after movement and a steady hold. Moving or covering the same grid can trigger a repeat. Pause scanning while writing near it.</li>
     </ol>
   </details>
   <footer>Processed on this device. Only the answer key is saved.</footer>
