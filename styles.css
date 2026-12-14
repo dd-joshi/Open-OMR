@@ -318,3 +318,40 @@ footer { padding: 16px 0 4px; font-size: 11px; color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) {
   button, .file-button { transition: background-color .12s, border-color .12s; }
 }
+
+/* Loader overlay — shown until the app is interactive. */
+#loader {
+  position: fixed;
+  inset: 0;
+  background: #F6F2EA;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  transition: opacity 0.3s ease;
+}
+#loader.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid #D8D2C6;
+  border-top-color: #A64B16;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Status badges with icons. */
+.status[data-state=good]::before { content: '✓ '; }
+.status[data-state=bad]::before { content: '⚠ '; }
+.status[data-state=review]::before { content: '? '; }
+
+/* Button press feedback. */
+button.primary { transition: transform 0.1s, box-shadow 0.2s; }
+button.primary:active { transform: scale(0.97); }
+
+/* Empty state fade-in. */
+.empty-state { animation: fadeIn 0.4s ease-out; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }

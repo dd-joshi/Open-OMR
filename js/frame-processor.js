@@ -26,6 +26,8 @@
   async function read(image, options = {}) {
     const target = connect();
     if (!target) {
+      // Yield to UI thread before heavy main-thread OCR fallback.
+      await new Promise(r => setTimeout(r, 0));
       const result = OMR.detect(image.data, image.width, image.height, options);
       const scene = options.describeScene ? ScanCycle.describe(image.data, image.width, image.height, result.markerCandidates) : null;
       return { result, scene };

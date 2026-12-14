@@ -28,36 +28,15 @@
       if (!this.available || !$('voice').checked) return;
       const text = grade.review || grade.multiple ? `Review needed. ${grade.correct} confirmed marks.` : String(grade.correct);
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'en-IN'; utterance.rate = .92;
+      utterance.lang = 'en-US'; utterance.rate = 1.0;
       this.utterance = utterance;
       const token = this.token;
       this.busy = true;
-      const finish = () => { if (token === this.token) { this.busy = false; clearTimeout(this.timer); } };
-      utterance.onend = finish;
-      utterance.onerror = event => {
-        finish();
-        if (token === this.token && event.error !== 'canceled' && event.error !== 'interrupted') {
-          $('voicenote').hidden = false;
-          $('voicenote').textContent = 'Voice could not play. Check the marks on screen or tap Read marks again.';
-        }
-      };
-      // Mobile voices can finish playback without delivering an end event.
-      const started = performance.now();
-      const checkPlayback = () => {
-        if (token !== this.token) return;
-        if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) { finish(); return; }
-        if (performance.now() - started < 15000) { this.timer = setTimeout(checkPlayback, 500); return; }
-        window.speechSynthesis.cancel(); finish();
-        $('voicenote').hidden = false;
-        $('voicenote').textContent = 'Voice stopped before finishing. Check the marks on screen.';
-      };
-      this.timer = setTimeout(checkPlayback, 1500);
-      try { window.speechSynthesis.speak(utterance); }
-      catch {
-        finish();
-        $('voicenote').hidden = false;
-        $('voicenote').textContent = 'Voice could not play. Check the marks on screen or tap Read marks again.';
-      }
+      utterance.onend = () => { if (token === this.token) { this.busy = false; clearTimeout(this.timer); } };
+      utterance.onerror = () => { if (token === this.token) { this.busy = false; clearTimeout(this.timer); $('voicenote').hidden = false; $('voicenote').textContent = 'Voice could not play. Check the marks on screen.'; } };
+      try { window.speechSynthesis.speak(utterance); } catch { this.busy = false; $('voicenote').hidden = false; $('voicenote').textContent = 'Voice could not play. Check the marks on screen or tap Read marks again.'; }
+      // Auto-release so scanning isn't blocked by a slow voice engine.
+      this.timer = setTimeout(() => { if (token === this.token) this.busy = false; }, 3000);
     },
   };
 
@@ -164,10 +143,11 @@
     let stableSince = 0, lastStableAt = 0, referencePoints = null, observations = [];
     let auto = false, autoPaused = false, paperNumber = 0;
     let revision = 0;
+    let lastCache = { sig: '', at: 0, grade: null, count: 0 };
     const cycle = new ScanCycle.MotionCycle();
     function resetStability() { stable = 0; signature = ''; stableSince = 0; lastStableAt = 0; referencePoints = null; observations = []; }
     function reset(clear = false) {
-      revision++; locked = false; resetStability();
+      revision++; locked = false; resetStability(); lastCache = { sig: '', at: 0, grade: null, count: 0 };
       $('rescankey').disabled = true; $('rescankey').hidden = true;
       View.outline(null); if (clear) View.clear();
     }
@@ -217,6 +197,12 @@
     }
     function accept(result, w, h, still = false, scene = null, now = performance.now(), gapBudget = 800) {
       cycle.maxGapMs = gapBudget;
+      // CACHE: return cached grade for a static paper — skip OCR entirely.
+      if (auto && !still && lastCache.grade && now - lastCache.at < 1500 && result.ok && result.count === lastCache.count) {
+        View.outline(result, w, h, 'approved');
+        View.result(lastCache.grade);
+        return;
+      }
       let rows = result.ok ? OMR.classify(result.values) : null;
       if (auto && !still) {
         if (autoPaused) return;
@@ -233,7 +219,7 @@
         if (event === 'held') {
           View.outline(result, w, h, 'approved');
           const needsCheck = lastGrade?.review || lastGrade?.multiple;
-          const text = Speech.busy ? 'Reading the marks aloud…' : needsCheck ? 'Check the listed questions before recording the marks.' : 'Change the paper when you’re ready.';
+          const text = needsCheck ? 'Check the listed questions before recording the marks.' : 'Change the paper when you’re ready.';
           View.status(text, needsCheck ? 'bad' : 'good'); return;
         }
       }
@@ -257,7 +243,6 @@
       signature = sig; lastStableAt = now;
       const holdMs = auto ? 300 : 0;
       if (!still && (stable < 3 || now - stableSince < holdMs)) { View.status('Hold the paper still…'); return; }
-      if (!still && auto && Speech.busy) { View.status('Finishing the spoken result…'); return; }
       if (!still) rows = rows.map((row, q) => {
         const variants = new Set(observations.map(frame => frame[q].type + ':' + frame[q].answer));
         return variants.size > 1 ? { ...row, type: 'review', answer: '' } : row;
@@ -277,6 +262,8 @@
           cycle.capture(scene, areas, now, result.points, rows);
           $('scanner').dataset.cyclePhase = cycle.phase;
         }
+        // CACHE: store grade for static-paper shortcut.
+        lastCache = { sig: String(result.count), at: now, grade, count: result.count };
         View.result(grade);
         const needsCheck = grade.review || grade.multiple;
         View.status(needsCheck ? 'Review needed. Check the listed questions before recording the marks.' : auto && !still ? 'Scanned. Change the paper when you’re ready.' : 'Scanned. Upload the next paper when ready.', needsCheck ? 'bad' : 'good');
@@ -395,7 +382,7 @@
     async function frame(source, w, h, still = false) {
       const id = generation, revision = Controller.revision, started = performance.now();
       // Process the full frame; preview and overlay both use object-fit: contain.
-      const scale = Math.min(1, 1600 / Math.max(w, h));
+      const scale = Math.min(1, 1200 / Math.max(w, h));
       const width = Math.max(1, Math.round(w * scale)), height = Math.max(1, Math.round(h * scale));
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
@@ -552,4 +539,15 @@
   if (!Speech.available) { $('voice').checked = false; $('voice').disabled = true; $('voicenote').hidden = false; }
   Draft.show(Array(10).fill(''), [], false);
   View.saved(); Controller.setMode(Controller.mode); updatePreview(); ScanDisplay.update();
+
+  // Pro UX: keyboard shortcuts.
+  window.addEventListener('keydown', (e) => {
+    if (e.key === ' ') { e.preventDefault(); Camera.active ? Camera.stop() : Camera.start(); }
+    if (e.key === 'Escape') { Controller.toggleAutoPause(); }
+    if (e.key.toLowerCase() === 'r' && lastGrade) { Speech.say(lastGrade); }
+  });
+
+  // Hide loader once the app is interactive.
+  const loader = $('loader');
+  if (loader) loader.classList.add('hidden');
 })();
